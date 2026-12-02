@@ -10,7 +10,7 @@ case "$input" in *[![:space:]]*) ;; *) refuse "empty request" ;; esac
 J=/usr/bin/jq; [ -x "$J" ] || J="$(command -v jq)" || refuse "jq is missing"
 tool="$(printf '%s' "$input" | "$J" -r '.tool_name // ""' 2>/dev/null)" || refuse "could not read the request"
 dend='([/[:space:];&|)*?]|\[|$)'  # a folder name ends here: slash, separator, glob or end
-protected='\.zshrc|\.zprofile|\.zshenv|\.zlogin|\.bashrc|\.bash_profile|/\.profile|/\.claude/settings[^/]*\.json|\.claude\.json|managed-settings|agent-guard|/LaunchAgents'"$dend"'|/\.safe-chain'"$dend"'|/\.codex'"$dend"'|/\.config/fortkeep'"$dend"'|/plugins/cache'"$dend"'|/plugins/installed_plugins\.json'
+protected='\.zshrc|\.zprofile|\.zshenv|\.zlogin|\.bashrc|\.bash_profile|/\.profile|/\.claude(-[a-z0-9._-]+)?/settings[^/]*\.json|\.claude\.json|managed-settings|agent-guard|/LaunchAgents'"$dend"'|/\.safe-chain'"$dend"'|/\.codex'"$dend"'|/\.config/fortkeep'"$dend"'|/plugins/cache'"$dend"'|/plugins/installed_plugins\.json'
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 cp_dest() {  # SEGMENT — the last word of a cp command, past a trailing comment and redirects
   local w out="" skip=0

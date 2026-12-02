@@ -3,6 +3,12 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.6
+
+- **The agent guard also protects a second Claude account's settings.** If you run another account with
+  `CLAUDE_CONFIG_DIR` set to a folder such as `~/.claude-work`, an agent could edit that folder's `settings.json`
+  and turn its hooks off. Those files are now refused like the ones in `~/.claude`.
+
 ## 0.1.5
 
 - **A repo sweep that didn't finish is run again**, instead of being reported for a week. After updating to 0.1.4,
