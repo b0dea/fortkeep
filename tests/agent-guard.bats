@@ -69,6 +69,9 @@ patch_files() {  # CWD HEADER... — a Codex apply_patch call whose patch has th
 @test "refuses edits to the files that enforce the rules, allows others" {
   run edit_file "$HOME/.zshrc"; [ "$status" -eq 2 ]
   run edit_file "$HOME/.claude/settings.json"; [ "$status" -eq 2 ]
+  # A second account's config dir (CLAUDE_CONFIG_DIR=~/.claude-work) holds the same kind of settings file.
+  run edit_file "$HOME/.claude-work/settings.json"; [ "$status" -eq 2 ]
+  run edit_file "$HOME/.claude-work/projects/p/memory/note.md"; [ "$status" -eq 0 ]
   run edit_file "$HOME/Library/LaunchAgents/x.plist"; [ "$status" -eq 2 ]
   run edit_file "$HOME/projects/app/src/index.ts"; [ "$status" -eq 0 ]
 }
