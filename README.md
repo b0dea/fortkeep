@@ -171,8 +171,9 @@ context. [controls/baseline-source.md](controls/baseline-source.md) is the full 
 | Browsers | built-in password manager off; a password manager extension and an ad blocker in every profile; no crypto wallets; DNS filtering |
 | Upkeep | security scanners, a VM or container tool for untrusted code, a weekly update job and security check |
 
-Every MUST can be met for free, and a control that names a tool also accepts its named alternatives: Secretive or
-Bitwarden for 1Password's SSH agent, for example ([what costs money](controls/baseline-source.md#what-costs-money)).
+A MUST directly blocks a common attack and has no ordinary reason to be left undone;
+the rest are SHOULD or NICE. Every MUST can be met for free, and a control that names a tool also accepts its named
+alternatives: Secretive or Bitwarden for 1Password's SSH agent, for example ([what costs money](controls/baseline-source.md#what-costs-money)).
 
 ## Urgent findings
 

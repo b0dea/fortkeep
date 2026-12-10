@@ -9,7 +9,7 @@ The checks only read. Each lesson's "What the agent is doing" line (`teach/<ID>.
 looks at. In short:
 
 - **macOS settings:** FileVault, firewall, Gatekeeper, System Integrity Protection, software update preferences,
-  sharing services, screen lock, `/etc/pam.d/sudo_local`, launchd's user PATH, and the DNS servers in use.
+  sharing services (and the SSH server's sign-in settings when Remote Login is on), screen lock, `/etc/pam.d/sudo_local`, launchd's user PATH, and the DNS servers in use.
 - **Installed apps and running programs:** names and versions of security tools (`/Applications`,
   `~/Applications`), the system extensions list, and the running processes' names, terminals, ages and working
   folders. GD-RT-03 also reads the process list's command lines only to

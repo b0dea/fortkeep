@@ -7,6 +7,13 @@ What changed in each release, for someone deciding whether to update. Each
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed
   JSON as one long string was reported as "code hidden after a long run of spaces", an urgent false alarm.
+- **Fewer MUSTs.** A MUST is now only a setting that directly blocks a common attack and that an ordinary developer
+  has no reason to leave off. Eight controls moved to SHOULD: the password manager's browser extension, a separate
+  development browser profile, DNS filtering, a protected SSH agent (a passphrase on every key stays MUST), a
+  fine-grained GitHub token, Touch ID for sudo, removing remote-access tools, and having KnockKnock installed. Three
+  moved to NICE: the scanner tools, `push.default simple`, and pnpm and yarn from corepack.
+- **Remote Login passes when it takes SSH keys only.** If you reach your Mac over SSH, the sharing check no longer
+  asks you to turn that off; it fails only while a password still gets you in.
 
 ## 0.1.7
 
