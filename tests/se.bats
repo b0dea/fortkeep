@@ -293,3 +293,78 @@ sock() { /usr/bin/python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).b
   export FORTKEEP_CLAUDE_DIRS="$BATS_TEST_TMPDIR/none"
   chk BL-SE-08; [ "$(field status)" = ERROR ]; [ "$(field note)" = "a private folder was excluded" ]
 }
+
+@test "BL-SE-09 a clean home → PASS; a literal npm token → FAIL naming file and key, never the value; an env reference is fine" {
+  chk BL-SE-09; [ "$(field status)" = PASS ]
+  printf '//registry.npmjs.org/:_authToken=${NPM_TOKEN}\nregistry=https://registry.npmjs.org/\n; _auth=x\n' > "$HOME/.npmrc"
+  chk BL-SE-09; [ "$(field status)" = PASS ]
+  printf '//registry.npmjs.org/:_authToken=npm_s3cretvalue\n' > "$HOME/.npmrc"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.npmrc: _authToken"* ]]; [[ "$output" != *s3cretvalue* ]]
+}
+@test "BL-SE-09 _auth and _password in .npmrc and npmAuthToken in .yarnrc.yml → FAIL" {
+  printf '_auth="s3cretvalue"\n_password=abc\n' > "$HOME/.npmrc"; printf 'npmAuthToken: s3cretvalue\n' > "$HOME/.yarnrc.yml"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]
+  [[ "$(field note)" == *"~/.npmrc: _auth;"* ]]; [[ "$(field note)" == *"~/.npmrc: _password"* ]]; [[ "$(field note)" == *"~/.yarnrc.yml: npmAuthToken"* ]]
+  [[ "$output" != *s3cretvalue* ]]
+}
+@test "BL-SE-09 npmAuthIdent in .yarnrc.yml → FAIL, an env reference → PASS" {
+  printf 'npmAuthIdent: "${NPM_IDENT}"\n' > "$HOME/.yarnrc.yml"; chk BL-SE-09; [ "$(field status)" = PASS ]
+  printf 'npmAuthIdent: "user:s3cretvalue"\n' > "$HOME/.yarnrc.yml"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.yarnrc.yml: npmAuthIdent"* ]]; [[ "$output" != *s3cretvalue* ]]
+}
+@test "BL-SE-09 stored git credentials → FAIL, an empty file → PASS; the XDG folder counts" {
+  : > "$HOME/.git-credentials"; chk BL-SE-09; [ "$(field status)" = PASS ]
+  printf 'https://user:s3cretvalue@example.com\n' > "$HOME/.git-credentials"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.git-credentials"* ]]; [[ "$output" != *s3cretvalue* ]]
+  rm "$HOME/.git-credentials"; mkdir -p "$BATS_TEST_TMPDIR/xdg/git"; printf 'https://u:p@example.com\n' > "$BATS_TEST_TMPDIR/xdg/git/credentials"
+  XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/xdg" chk BL-SE-09; [ "$(field status)" = FAIL ]
+}
+@test "BL-SE-09 credential.helper store (also with options) → FAIL; osxkeychain → PASS" {
+  git config --file "$HOME/.gitconfig" credential.helper osxkeychain; chk BL-SE-09; [ "$(field status)" = PASS ]
+  git config --file "$HOME/.gitconfig" --add credential.helper 'store --file /x/y'
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"credential helper store"* ]]
+}
+@test "BL-SE-09 a URL-scoped store helper and one from an included file → FAIL, never naming the URL" {
+  git config --file "$HOME/.gitconfig" credential.helper osxkeychain
+  git config --file "$HOME/.gitconfig" credential.https://git.example.test.helper store
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"credential helper store"* ]]; [[ "$output" != *example.test* ]]
+  git config --file "$HOME/.gitconfig" --unset credential.https://git.example.test.helper
+  git config --file "$HOME/.gitconfig-extra" credential.helper store; git config --file "$HOME/.gitconfig" include.path "$HOME/.gitconfig-extra"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]
+}
+@test "BL-SE-09 without the Command Line Tools git isn't run: PASS with a note" {
+  stub xcode-select 'exit 2'; stub git 'echo ran > "$BATS_TEST_TMPDIR/git-ran"'
+  ln -sf /usr/bin/git "$BATS_TEST_TMPDIR/bin/git"
+  chk BL-SE-09; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"credential.helper wasn't looked at"* ]]
+}
+@test "BL-SE-09 a netrc password, a pypirc password and a cargo token → FAIL; none of them with an empty value" {
+  printf 'machine example.com login me\n' > "$HOME/.netrc"; printf '[pypi]\nusername = __token__\npassword =\n' > "$HOME/.pypirc"
+  mkdir -p "$HOME/.cargo"; printf '[registry]\ntoken = ""\n' > "$HOME/.cargo/credentials.toml"
+  chk BL-SE-09; [ "$(field status)" = PASS ]
+  printf 'machine example.com login me password s3cretvalue\n' > "$HOME/.netrc"; printf '[pypi]\npassword = s3cretvalue\n' > "$HOME/.pypirc"
+  printf '[registry]\ntoken = "s3cretvalue"\n' > "$HOME/.cargo/credentials.toml"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]
+  [[ "$(field note)" == *"~/.netrc: password"* ]]; [[ "$(field note)" == *"~/.pypirc: password"* ]]; [[ "$(field note)" == *"~/.cargo/credentials.toml: token"* ]]
+  [[ "$output" != *s3cretvalue* ]]
+}
+@test "BL-SE-09 docker auth is a stored login even with a credential store set (it is never removed); empty entries with a store → PASS" {
+  mkdir -p "$HOME/.docker"
+  printf '{"auths":{"r.example":{"auth":"czNjcmV0"},"s.example":{}}}\n' > "$HOME/.docker/config.json"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.docker/config.json: auth (1 login(s))"* ]]; [[ "$output" != *czNjcmV0* ]]
+  printf '{"auths":{"r.example":{"auth":"czNjcmV0"}},"credsStore":"osxkeychain"}\n' > "$HOME/.docker/config.json"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]
+  printf '{"auths":{"r.example":{}},"credsStore":"osxkeychain"}\n' > "$HOME/.docker/config.json"
+  chk BL-SE-09; [ "$(field status)" = PASS ]
+}
+@test "BL-SE-09 an unreadable file or broken docker config is an ERROR (FAIL if a credential was found), a private folder is never read" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads everything"
+  printf '_authToken=s3cretvalue\n' > "$HOME/.npmrc"; chmod 000 "$HOME/.npmrc"
+  chk BL-SE-09; chmod 600 "$HOME/.npmrc"
+  [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"Could not read: ~/.npmrc"* ]]
+  rm "$HOME/.npmrc"; mkdir -p "$HOME/.docker"; printf 'not json\n' > "$HOME/.docker/config.json"
+  chk BL-SE-09; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"~/.docker/config.json"* ]]
+  echo '~/.docker' > "$FORTKEEP_PRIVATE_PATHS"; printf '_authToken=s3cretvalue\n' > "$HOME/.npmrc"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" != *docker* ]]
+  rm "$HOME/.docker/config.json"; echo '~/.npmrc' > "$FORTKEEP_PRIVATE_PATHS"
+  chk BL-SE-09; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"private folder was excluded"* ]]
+}

@@ -175,6 +175,10 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
 - **MUST:** no plaintext keys lying around. Audit with
   `fd -H -t f '(\.pem|\.key|credentials|sa-key.*\.json|\.env)$' ~ -E Library -E node_modules`.
   Anything in `~/Downloads` or `~` itself is a leak waiting to happen.
+- **MUST:** no plaintext registry, git or docker credentials: no literal token in `~/.npmrc`, `~/.yarnrc.yml`,
+  `~/.pypirc`, `~/.cargo/credentials.toml` or `~/.netrc`, no `~/.git-credentials` or `credential.helper store`, no
+  login in `~/.docker/config.json` without a credential store. Use the macOS Keychain helpers or an environment
+  variable; the first thing an npm stealer reads is these files.
 - **MUST:** GitHub tokens are the blast radius. `gh auth login` gives a classic OAuth token with full
   `repo` scope (and often `workflow` / `admin:org`); any process running as you can read it with
   `gh auth token`. Use fine-grained PATs, scoped to the org, with an expiry; let your org restrict

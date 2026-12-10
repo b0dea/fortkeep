@@ -23,6 +23,9 @@ looks at. In short:
   Bun, pip and uv config files, Safe Chain's files in `~/.safe-chain` (and its older `~/.aikido/config.json`),
   `~/.ssh/config`, and the key files in `~/.ssh`, which
   `ssh-keygen` tries to open with an empty passphrase to see whether each has one; no key is printed or kept.
+- **Stored logins:** BL-SE-09 looks in `~/.npmrc`, `~/.yarnrc.yml`, `~/.pypirc`, `~/.netrc`, `~/.cargo/credentials*`,
+  `~/.git-credentials`, git's `credentials` file and `~/.docker/config.json` for a stored token or password, and
+  asks git for its global `credential.helper`. It reports the file and key name only; no value is printed or kept.
 - **Coding agents' settings:** Claude Code (`~/.claude`, `~/.claude.json`'s MCP servers, the managed settings in
   `/Library/Application Support/ClaudeCode`), Codex (`~/.codex`, `/etc/codex/requirements.toml`), OpenCode, Zed,
   Cursor and the VS Code family's settings. The guards are sent test commands; nothing they would run is run.

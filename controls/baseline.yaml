@@ -449,6 +449,17 @@
   risk: low
   alternatives: []
   teach: teach/BL-SE-08.md
+- id: BL-SE-09
+  title: No plaintext registry, git or docker credentials
+  layer: baseline
+  level: MUST
+  source: "§6"
+  check: checks/macos/BL-SE-09.sh
+  fix: null
+  fix_needs_admin: false
+  risk: low
+  alternatives: []
+  teach: teach/BL-SE-09.md
 - id: BL-SN-01
   title: Security scanners installed
   layer: baseline
