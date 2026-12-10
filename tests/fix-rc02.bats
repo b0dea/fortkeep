@@ -497,9 +497,10 @@ prog() { printf '#!/bin/sh\ntouch "%s/ran"\n' "$BATS_TEST_TMPDIR" > "$BATS_TEST_
   [[ "$output" == *"HIGH f/CLAUDE.md:1  agent instructions hold 1 invisible tag character(s)"* ]]
 }
 
-@test "a 2.9 MB run of curl in a hook, a lifecycle script or an auto-run task, of blank lines in a workflow, or an unclosed pbxproj string of escaped quotes, is scanned in seconds" {
-  newrepo slow; mkdir -p .husky .vscode .github/workflows App.xcodeproj
+@test "a 2.9 MB run of curl in a hook, a lifecycle script or an auto-run task, of blank lines in a workflow, or an unclosed pbxproj or agent-settings string of escaped quotes, is scanned in seconds" {
+  newrepo slow; mkdir -p .husky .vscode .github/workflows App.xcodeproj .claude
   perl -e 'print "x = \"", "\\\"" x 100000, "\n"' > App.xcodeproj/project.pbxproj
+  perl -e 'print "{\"a\": \"", "\\\"" x 100000, "\n"' > .claude/settings.json
   perl -e 'print "\n" x 2900000' > .github/workflows/discussion.yaml
   perl -e 'print "#!/bin/sh\n", "curl" x 725000, "\n"' > .husky/pre-commit
   perl -e 'print "{\"scripts\":{\"postinstall\":\"", "curl" x 725000, "\"}}\n"' > package.json
