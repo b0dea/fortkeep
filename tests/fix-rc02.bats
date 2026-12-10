@@ -110,6 +110,18 @@ D() { printf '%s\n' "$HOME/.local/bin/git-scan-new-files"; }
   [ "$status" -eq 0 ]; [[ "$output" == *HIGH* ]]; [[ "$output" == *"long run of spaces"* ]]
   [ -z "$(git status --porcelain)" ]
 }
+@test "indented JSON kept in a string on one long line isn't a padded gap; code after real spaces still is" {
+  r="$BATS_TEST_TMPDIR/j"; git init -q "$r"; cd "$r"; mkdir docs
+  pad="$(printf '%40s' '')"
+  { printf 'export const p = "{'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '%s%s%s' '\n' "$pad" '\"content\": \"heart-of-gold\",'; done; printf '%s\n' '\n}";'; } > docs/demo-payloads.js
+  git add . && git -c user.email=t@example.invalid -c user.name=t commit -qm x
+  run /usr/bin/python3 "$REPO/fixes/files/git-scan-new-files" --sweep --budget 60 "$r"
+  [ "$status" -eq 0 ]; [ "${lines[0]}" = "DONE	1	1" ]
+  printf 'export const p = "{}";%60s%s%400s\n' '' 'global.r = require("child_process");' '' > docs/demo-payloads.js
+  git -c user.email=t@example.invalid -c user.name=t commit -qam y
+  run /usr/bin/python3 "$REPO/fixes/files/git-scan-new-files" --sweep --budget 60 "$r"
+  [[ "${lines[0]}" == "HIGH	$r	docs/demo-payloads.js:1	code hidden after a long run of spaces"* ]]
+}
 @test "the scanner is quiet on a clean repo" {
   r="$BATS_TEST_TMPDIR/c"; git init -q "$r"; cd "$r"
   echo hello > README.md; git add . && git -c user.email=t@example.invalid -c user.name=t commit -qm x

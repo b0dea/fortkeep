@@ -174,7 +174,9 @@ DEAD_DROP_ANCHORS = ['tron' + 'grid', 'apto' + 'slabs', 'bsc-data' + 'seed', 'bs
 # Code after a run of blanks that follows a statement's end, or a word (a codebase without semicolons ends a file on
 # `export default config`); and a run of blanks before a write to the global object, as every padded payload starts.
 # The lookbehind starts that second form only where a run starts, so a long run is not rescanned from each blank in it.
-GAP = re.compile(r'(?:[;})\]`]|\w)[ \t]{40,}[^ \t/*]|(?<![ \t])[ \t]{40,}' + G[:4])
+# Blanks right after an escaped newline or tab (\n, \r, \t) are the indentation of text kept in a string, such as
+# pretty-printed JSON on one line: nothing after them runs.
+GAP = re.compile(r'(?:[;})\]`]|\w)(?<!\\[nrt])[ \t]{40,}[^ \t/*]|(?<![ \t])[ \t]{40,}' + G[:4])
 DOWNLOAD = re.compile(r'\b(?:curl|wget)\b')
 # A pipe into a shell or interpreter, by name or full path, through sudo or env.
 TO_SHELL = re.compile(r'\|\s*(?:sudo\s+)?(?:/[^\s|]{0,100}/)?(?:env\s+)?(?:(?:ba|z|da|k)?sh|node|python[0-9.]*)\b')
