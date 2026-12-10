@@ -21,7 +21,7 @@ places that infostealers also read:
 | BL-BR-01, BL-BR-02, BL-BR-03 | Each browser profile's settings, its extension list and the count of saved passwords | Reading browser profile and login data |
 | BL-SE-02 | The key files in `~/.ssh`, opened with an empty passphrase to see if each has one | Access to private keys |
 | BL-SE-03 | Key and secret files (`.pem`, `.key`, `.p12`, `.env`, `credentials`, `id_*`…) up to four folders deep in Desktop, Documents and Downloads, and at the top of your home folder; it opens each `.pem` and `.key` file to see if it holds a private key | A sweep for keys and secrets |
-| GD-RT-03 | Running programs' command lines, your network connections, start-up files, scheduled jobs and temporary folders | Process and network discovery |
+| GD-RT-03 | Running programs' command lines, start-up files, scheduled jobs and temporary folders | Process discovery |
 
 So far only BL-BR-04 has been seen killed, by CrowdStrike Falcon. Any of these could be on another Mac.
 

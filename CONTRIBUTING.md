@@ -101,6 +101,11 @@ log detections from other tests as well, such as the guard tests that read a fil
 - **Malware markers only as fragments.** Antivirus tools such as Microsoft Defender quarantine any file that holds a
   whole marker, so code and tests join markers from pieces at runtime. `ci/markers.b64` holds the full ones, and the marker scan fails if a
   tracked file contains one.
+- **Only indicators that stay right without updates.** A malware file path, launch-item name or removed package
+  name that a clean Mac never has stays correct for years. A malware server's address checked against live
+  connections, or any list that must be refreshed, does not: addresses get reassigned and the check starts failing
+  innocent Macs. fortkeep isn't an antivirus
+  feed; prefer checking what malware does over naming it.
 - **Every indicator needs a public source.** Put the link beside it and in the pull request; an indicator without
   one is not merged.
 
