@@ -32,7 +32,7 @@ netstat_stub() {  # $1 = extra LISTEN lines; netstat -anv adds the counters and 
   defaults_stub; export CC_AIR=0; netstat_stub ''
   chk BL-OS-06; [ "$(field status)" = PASS ]
 }
-sshd_stub() { stub sshd "printf 'usepam yes\\npasswordauthentication %s\\nkbdinteractiveauthentication %s\\n' $1 $2"; }
+sshd_stub() { stub sshd "printf 'UsePAM yes\\nPasswordAuthentication %s\\nKbdInteractiveAuthentication %s\\n' $1 $2"; }  # mixed case, as OpenSSH 10.4 prints
 @test "BL-OS-06 Remote Login that takes a password, or whose settings can't be read → FAIL" {
   defaults_stub; export CC_AIR=0
   netstat_stub 'tcp4       0      0  *.22                   *.*                    LISTEN\n'
@@ -45,6 +45,14 @@ sshd_stub() { stub sshd "printf 'usepam yes\\npasswordauthentication %s\\nkbdint
   defaults_stub; export CC_AIR=0; sshd_stub no no
   netstat_stub 'tcp4       0      0  *.22                   *.*                    LISTEN\n'
   chk BL-OS-06; [ "$(field status)" = PASS ]; [ "$(field note)" = "Remote Login is on and takes SSH keys only, no passwords" ]
+}
+@test "BL-OS-06 a Match block that turns passwords back on → FAIL; a Match block that doesn't is fine" {
+  defaults_stub; export CC_AIR=0; sshd_stub no no; D="$FORTKEEP_SYSROOT/etc/ssh/sshd_config.d"; mkdir -p "$D"
+  netstat_stub 'tcp4       0      0  *.22                   *.*                    LISTEN\n'
+  printf 'PasswordAuthentication no\nMatch User deploy\n  ForceCommand /usr/bin/true\n' > "$D/010-x.conf"
+  chk BL-OS-06; [ "$(field status)" = PASS ]
+  printf '# Match all\nPasswordAuthentication no\nMatch Address 192.168.0.0/16\n  PasswordAuthentication yes\n' > "$D/010-x.conf"
+  chk BL-OS-06; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"Remote Login"* ]]
 }
 @test "BL-OS-06 loopback-only 5900 is fine" {
   defaults_stub; export CC_AIR=0

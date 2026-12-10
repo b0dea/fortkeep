@@ -95,7 +95,6 @@
     "alternatives": [],
     "teach": "teach/BL-OS-06.md",
     "mscp": [
-      "system_settings_ssh_disable",
       "system_settings_screen_sharing_disable",
       "system_settings_remote_management_disable",
       "system_settings_smbd_disable",

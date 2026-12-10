@@ -19,9 +19,18 @@ fi
 # Remote Login that takes only SSH keys is a door with a lock, and people need it to reach their Mac. sshd -G prints
 # the settings in force without root; when it can't, or a password still gets you in, Remote Login counts as open.
 ssh_keys_only() {
-  local c; c="$(sshd -G 2>/dev/null)" || return 1
+  local c f; c="$(sshd -G 2>/dev/null)" || return 1
   printf '%s\n' "$c" | awk '{ k = tolower($1); v = tolower($2) } k == "passwordauthentication" { p = v } k == "kbdinteractiveauthentication" { i = v }
-    END { exit !(p == "no" && i == "no") }'
+    END { exit !(p == "no" && i == "no") }' || return 1
+  # sshd -G leaves Match blocks out: one that turns a password back on for some users or addresses still lets one in.
+  for f in "$(fortkeep_path /etc/ssh/sshd_config)" "$(fortkeep_path /etc/ssh/sshd_config.d)"/*; do
+    [ -e "$f" ] || continue
+    [ -r "$f" ] || return 1
+    awk '{ gsub(/=/, " "); k = tolower($1); v = tolower($2) } k == "match" { m = 1; next }
+      m && v == "yes" && (k == "passwordauthentication" || k == "kbdinteractiveauthentication" || k == "challengeresponseauthentication") { bad = 1 }
+      END { exit bad }' "$f" || return 1
+  done
+  return 0
 }
 names=""; ssh_note=""
 for p in $listening; do

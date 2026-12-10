@@ -5,8 +5,8 @@ daily, clone repos you did not write, and let AI coding agents run commands. Tho
 how developer machines get owned today, and most of the defences below are free.
 
 Legend: **MUST** do this week · **SHOULD** do this month · **NICE** when you get to it · **$** costs money.
-A MUST is a setting that directly blocks a common attack, that an ordinary developer has no reason to leave off,
-and that is free and quick. A habit, a stronger second step or anything a company's set-up can prevent is a SHOULD.
+A MUST directly blocks a common attack, has no ordinary reason to be left undone, and is free and quick. A stronger
+second step, or anything a company's set-up can prevent, is a SHOULD.
 
 ---
 
@@ -312,7 +312,7 @@ protection is usually provided by your employer.
 
 ## 30-minute checklist
 
-- [ ] FileVault, firewall + stealth, auto-updates, sharing services off
+- [ ] FileVault, firewall + stealth, auto-updates, sharing services off (Remote Login keys-only if you use it)
 - [ ] Safe Chain installed with `--ci`, shims first in `.zshrc`, `.zprofile`, launchd env; `safe-chain-test` refused from `zsh -lc`
 - [ ] `SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS=48` in `~/.zshenv`
 - [ ] VS Code / Cursor `task.allowAutomaticTasks: off`

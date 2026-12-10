@@ -39,21 +39,21 @@
 <text x="20.0" y="200" class="c90" textLength="327.6" lengthAdjust="spacingAndGlyphs">             Firewall: on; stealth: off</text>
 <text x="36.8" y="219" class="c31" textLength="8.4" lengthAdjust="spacingAndGlyphs">✗</text>
 <text x="53.6" y="219" class="c31" textLength="33.6" lengthAdjust="spacingAndGlyphs">FAIL</text>
-<text x="120.8" y="219" class="c0" textLength="235.2" lengthAdjust="spacingAndGlyphs"> BL-OS-08  Touch ID for sudo</text>
-<text x="20.0" y="238" class="c90" textLength="294.0" lengthAdjust="spacingAndGlyphs">             Touch ID for sudo: off</text>
+<text x="120.8" y="219" class="c0" textLength="294.0" lengthAdjust="spacingAndGlyphs"> BL-OS-07  Screen locks immediately</text>
+<text x="20.0" y="238" class="c90" textLength="344.4" lengthAdjust="spacingAndGlyphs">             Screen lock: after 5 minutes</text>
 <text x="36.8" y="257" class="c31" textLength="8.4" lengthAdjust="spacingAndGlyphs">✗</text>
 <text x="53.6" y="257" class="c31" textLength="33.6" lengthAdjust="spacingAndGlyphs">FAIL</text>
 <text x="120.8" y="257" class="c0" textLength="554.4" lengthAdjust="spacingAndGlyphs"> BL-SC-01  Safe Chain installed, with shims for scripts and agents</text>
 <text x="20.0" y="276" class="c90" textLength="722.4" lengthAdjust="spacingAndGlyphs">             Safe Chain or its --ci shims are missing: safe-chain shims/npm shims/pip3</text>
 <text x="36.8" y="295" class="c33" textLength="8.4" lengthAdjust="spacingAndGlyphs">!</text>
 <text x="53.6" y="295" class="c33" textLength="42.0" lengthAdjust="spacingAndGlyphs">ERROR</text>
-<text x="120.8" y="295" class="c0" textLength="403.2" lengthAdjust="spacingAndGlyphs"> BL-BR-06  DNS filtering with malware blocklists</text>
-<text x="20.0" y="314" class="c90" textLength="613.2" lengthAdjust="spacingAndGlyphs">             Couldn't test DNS filtering: this Mac's DNS answered nothing</text>
+<text x="120.8" y="295" class="c0" textLength="512.4" lengthAdjust="spacingAndGlyphs"> BL-SC-02  Safe Chain shims first on PATH in every shell type</text>
+<text x="20.0" y="314" class="c90" textLength="638.4" lengthAdjust="spacingAndGlyphs">             5 of 6 shell types find all 18 Safe Chain commands at the shims</text>
 <text x="36.8" y="333" class="c36" textLength="8.4" lengthAdjust="spacingAndGlyphs">○</text>
 <text x="53.6" y="333" class="c36" textLength="67.2" lengthAdjust="spacingAndGlyphs">ACCEPTED</text>
-<text x="120.8" y="333" class="c0" textLength="621.6" lengthAdjust="spacingAndGlyphs"> BL-SE-01  SSH keys live in a protected SSH agent (1Password, Secretive or</text>
-<text x="20.0" y="352" class="c0" textLength="277.2" lengthAdjust="spacingAndGlyphs">                       Bitwarden)</text>
-<text x="20.0" y="371" class="c90" textLength="504.0" lengthAdjust="spacingAndGlyphs">             your reason: My SSH keys live on a hardware key</text>
+<text x="120.8" y="333" class="c0" textLength="588.0" lengthAdjust="spacingAndGlyphs"> BL-OS-06  Sharing services off, Remote Login off or keys-only (Screen</text>
+<text x="20.0" y="352" class="c0" textLength="529.2" lengthAdjust="spacingAndGlyphs">                       Sharing, File Sharing, AirPlay Receiver)</text>
+<text x="20.0" y="371" class="c90" textLength="638.4" lengthAdjust="spacingAndGlyphs">             your reason: File Sharing serves my backups on the home network</text>
 <text x="36.8" y="390" class="c32" textLength="8.4" lengthAdjust="spacingAndGlyphs">✓</text>
 <text x="53.6" y="390" class="c32" textLength="33.6" lengthAdjust="spacingAndGlyphs">PASS</text>
 <text x="120.8" y="390" class="c0" textLength="193.2" lengthAdjust="spacingAndGlyphs"> BL-OS-01  FileVault on</text>
