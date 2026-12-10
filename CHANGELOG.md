@@ -23,6 +23,10 @@ What changed in each release, for someone deciding whether to update. Each
 - **No more matching against lists of attacker server addresses.** Those addresses get reassigned, so an old list
   starts failing innocent Macs. The live-malware check now looks only for what malware does and the files it
   leaves, which stay right without updates.
+- **New check: no plaintext registry, git or Docker logins (BL-SE-09).** A literal token in `~/.npmrc` or
+  `.yarnrc.yml`, stored git credentials or `credential.helper store`, a `.netrc` password, a Docker login left in
+  `config.json`, a `.pypirc` password or a Cargo token. The npm worms read these first; only the file and key name are
+  shown.
 
 ## 0.1.6
 
