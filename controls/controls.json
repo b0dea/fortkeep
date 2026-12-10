@@ -832,7 +832,7 @@
     "risk": "low",
     "alternatives": [],
     "teach": "teach/GD-RT-04.md",
-    "timeout": 150,
+    "timeout": 120,
     "urgent": true
   },
   {

@@ -11,8 +11,8 @@ ID=GD-RT-04
 # Editors (VS Code, Cursor, iTerm) are left out: Electron apps that update themselves can fail --strict, and a false FAIL costs more than the gap.
 apps=("Ledger Live.app" "Ledger Wallet.app" "Trezor Suite.app" "Exodus.app" "Atomic Wallet.app")
 folders=("$(fortkeep_path /Applications)" "$HOME/Applications")
-# One command's limit; a large Electron wallet verifies in a few seconds.
-LIMIT=25
+# One command's limit; a large Electron wallet verifies in a few seconds. Two commands per app, offline.
+LIMIT=20
 
 bad=""; err=""; found=0; skipped=""
 for dir in "${folders[@]}"; do
@@ -30,19 +30,16 @@ for dir in "${folders[@]}"; do
       *) err="$name: codesign stopped with exit $rc"; continue ;;
     esac
 
-    fortkeep_timeout $LIMIT spctl -a -t exec "$app" >/dev/null 2>&1; rc=$?
-    case "$rc" in
-      0) ;;
-      3) failed="${failed:+$failed, }Gatekeeper rejects it" ;;
-      142) err="$name: the Gatekeeper check timed out after ${LIMIT}s"; continue ;;
-      *) err="$name: spctl stopped with exit $rc"; continue ;;
-    esac
-
     # -dv prints on stderr; an ad-hoc or unsigned app shows no Team ID, or "not set".
-    info="$(fortkeep_timeout $LIMIT codesign -dv "$app" 2>&1)"
-    team="$(printf '%s\n' "$info" | sed -n 's/^TeamIdentifier=//p' | head -1)"
-    case "$team" in ''|"not set") failed="${failed:+$failed, }it has no maker's Team ID" ;; esac
-    case "$info" in *"Signature=adhoc"*) failed="${failed:+$failed, }it is only ad-hoc signed" ;; esac
+    info="$(fortkeep_timeout $LIMIT codesign -dv "$app" 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+      # A confirmed failure above stays; only an unchecked app is an error.
+      [ -n "$failed" ] || err="$name: codesign -dv stopped with exit $rc"
+    else
+      team="$(printf '%s\n' "$info" | sed -n 's/^TeamIdentifier=//p' | head -1)"
+      case "$team" in ''|"not set") failed="${failed:+$failed, }it has no maker's Team ID" ;; esac
+      case "$info" in *"Signature=adhoc"*) failed="${failed:+$failed, }it is only ad-hoc signed" ;; esac
+    fi
 
     [ -z "$failed" ] || bad="$bad$name: $failed"$'\n'
   done
