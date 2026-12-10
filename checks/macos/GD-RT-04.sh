@@ -5,10 +5,9 @@ ID=GD-RT-04
 #   https://www.jamf.com/blog/signed-and-stealing-uncovering-new-insights-on-odyssey-infostealer/;
 # DigitStealer swaps Ledger Live's app.asar, and says the app is now called Ledger Wallet —
 #   https://www.jamf.com/blog/jtl-digitstealer-macos-infostealer-analysis/;
-# AMOS replaces Ledger Live — https://moonlock.com/anti-ledger-malware, and Trezor Suite —
-#   https://community.hpe.com/t5/hpe-threat-labs/decrypting-amos-atomic-macos-stealer/ba-p/7271795.
-# Exodus.app and Atomic Wallet.app are wallets the same stealers target for data (Jamf, Odyssey post); they are only
-# tested for a valid signature, not named as replaced.
+# AMOS replaces Ledger Live — https://moonlock.com/anti-ledger-malware.
+# Trezor Suite, Exodus and Atomic Wallet are wallets the same stealers target (Jamf, Odyssey post): a valid signature
+# is what any untouched copy has, so they are tested the same way.
 # Editors (VS Code, Cursor, iTerm) are left out: Electron apps that update themselves can fail --strict, and a false FAIL costs more than the gap.
 apps=("Ledger Live.app" "Ledger Wallet.app" "Trezor Suite.app" "Exodus.app" "Atomic Wallet.app")
 folders=("$(fortkeep_path /Applications)" "$HOME/Applications")
