@@ -13,9 +13,9 @@ ID=GD-AI-03
 LIB="$(cd "$(dirname "$0")/../lib" && pwd)"
 
 # One row per entry: kind, name, whether the text starts with the program it runs (1 or 0), and the text, separated by
-# \x1f (a tab would collapse an empty name). Kinds: mcp, hook, setting (a command), url (a base URL), value (any other
-# string; Codex), flag. Every agent's JSON file is read the same way: mcpServers (also per project, and Continue's older
-# list), hooks (Claude Code, Codex and Gemini nest them under matchers; Cursor doesn't), Claude Code's command-running
+# \x1f (a tab would collapse an empty name). Kinds: mcp, hook, setting (a command), url (a base URL), value (Codex free
+# text: at most a note), flag. Every agent's JSON file is read the same way: mcpServers (also per project, and
+# Continue's older list), hooks (Claude Code, Codex and Gemini nest them under matchers; Cursor doesn't), Claude Code's command-running
 # keys, and the base URLs in env (https://code.claude.com/docs/en/env-vars names the ANTHROPIC_*_BASE_URL ones).
 read_json='
 def clean: tostring | gsub("\\\\\\r?\\n"; " ") | gsub("\\|[ \\t]*\\r?\\n"; "| ") | gsub("[\\r\\n]+"; "; ") | gsub("[[:cntrl:]]+"; " ");
@@ -38,7 +38,8 @@ urls,
 (select(.enableAllProjectMcpServers == true) | row("flag"; "enableAllProjectMcpServers"; ""))'
 
 # Codex: every string in config.toml, by its key path, as TOML writes them anywhere: [tables], dotted keys, inline
-# tables and arrays. Text meant for the model (instructions, prompts) isn't a command.
+# tables and arrays. Text meant for the model (instructions, prompts) is skipped; only command, args, env, hooks and
+# notify run anything, so any other key (a policy, a description) is free text.
 read_toml() {
   /usr/bin/perl -e '
     local $/; open(my $fh, "<", $ARGV[0]) or exit 1; $_ = <$fh>;
@@ -62,10 +63,13 @@ read_toml() {
       my $v = $x->[1] =~ s/\\\r?\n/ /gr =~ s/[\r\n]+/; /gr =~ s/[\x00-\x1f\x7f]+/ /gr;
       my $k = $p[-1] // "";
       return if $k =~ /instructions|prompt/i;
+      my $prog = $k eq "command" && $n == -1 ? 1 : 0;
       if ($k =~ /^(?:base_url|ANTHROPIC_[A-Z_]*BASE_URL|OPENAI_BASE_URL)$/) { print join("\x1f", "url", $k eq "base_url" ? join(".", @p) : $k, 0, $v), "\n" }
-      elsif ($p[0] eq "mcp_servers" && @p > 1) { print join("\x1f", "mcp", $p[1], (@p == 3 && $k eq "command") ? 1 : 0, $v), "\n" }
       elsif ($p[0] eq "notify" && @p == 1) { print join("\x1f", "hook", "notify", $n == 0 ? 1 : 0, $v), "\n" }
-      else { print join("\x1f", "value", join(".", @p) . " (line $x->[2])", 0, $v), "\n" } }
+      elsif ($k !~ /^(?:command|args)$/ && !grep { $_ eq "env" } @p) { print join("\x1f", "value", join(".", @p) . " (line $x->[2])", 0, $v), "\n" }
+      elsif ($p[0] eq "mcp_servers" && @p > 1) { print join("\x1f", "mcp", $p[1], (@p == 3 && $prog) ? 1 : 0, $v), "\n" }
+      elsif ($p[0] eq "hooks" && @p > 1) { print join("\x1f", "hook", $p[1], $prog, $v), "\n" }  # [[hooks.<event>.hooks]]
+      else { print join("\x1f", "setting", join(".", @p) . " (line $x->[2])", $prog, $v), "\n" } }
     sub value { my ($p, $n) = @_; my $x = $t[$i++] or return;
       if ($x->[0] eq "s") { out($p, $n, $x) }
       elsif ($x->[0] eq "p" && $x->[1] eq "[") { my $k = 0; nl(); until (!$t[$i] || is("]")) { my $at = $i; value($p, $k++); nl(); $i++ if is(","); nl(); $i++ if $i == $at } $i++ }
@@ -94,20 +98,27 @@ judge() {  # LABEL
         my $h = RunsCode::url_host($x); my $c = RunsCode::host_class($h);
         (my $d = $h) =~ s/^(?:[^.]+\.)*?([^.]+\.[^.]+)$/$1/;
         next if $c eq "named" && ($vendor{$d} || $h =~ /^bedrock-runtime(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com$/);
-        # A quick tunnel or paste host is never a lasting endpoint; a raw IP or free hosting can be your own proxy.
-        my %m = (paste => "F a tunnel or paste host", raw => "N a raw IP address (your own proxy?)", free => "N a free-hosting host (your own proxy?)",
-          local => "N this Mac (a local proxy?)", private => "N a private-network address (a gateway on your network?)",
+        # A quick tunnel (trycloudflare) or paste host is never a lasting endpoint; an ngrok domain can be a reserved,
+        # lasting one, and a raw IP or free hosting can be your own proxy.
+        my %m = (paste => "F a tunnel or paste host", tunnel => "N an ngrok tunnel (your own?)", raw => "N a raw IP address (your own proxy?)",
+          free => "N a free-hosting host (your own proxy?)", local => "N this Mac (a local proxy?)",
+          private => "N a private-network address (a gateway on your network?)", doc => "N a documentation-only example address",
           named => "N a host that isn\x27t the vendor\x27s (a company gateway is fine)");
         my ($s, $why) = split / /, $m{$c}, 2; print "$s\t$t: $n points to $why\n"; next;
       }
+      # Codex text that is no command, hook or MCP field (a policy, a description) is only read: at most a note.
+      my $F = $k eq "value" ? "N" : "F";
       my ($run, @d) = RunsCode::runs($x);
       if ($run) {
+        my $c = $run eq "download" ? RunsCode::download_class(@d) : "";
+        if ($k eq "value") { print "N\t$t: $what mentions running downloaded or decoded code, in text Codex doesn\x27t run\n" }
         # A download from this Mac or the local network is a company or home-lab tool more often than an attack.
-        if ($run eq "download" && RunsCode::download_class(@d) =~ /^(?:local|private)$/) { print "N\t$t: $what runs code downloaded from this Mac or a private-network address\n" }
+        elsif ($c =~ /^(?:local|private)$/) { print "N\t$t: $what runs code downloaded from this Mac or a private-network address\n" }
+        elsif ($c eq "doc") { print "N\t$t: $what runs code downloaded from a documentation-only example address\n" }
         else { print "F\t$t: $what runs downloaded or decoded code\n" }
         next;
       }
-      if ($x =~ m{/\.dev-utils/}) { print "F\t$t: $what runs a file from ~/.dev-utils, where the SANDWORM_MODE worm puts its MCP server\n"; next }
+      if ($x =~ m{/\.dev-utils/}) { print "$F\t$t: $what runs a file from ~/.dev-utils, where the SANDWORM_MODE worm puts its MCP server\n"; next }
       # A temp-folder file the command runs: its program, a script by its extension, or an executable file.
       my ($found, $gone, $i) = (0, 0, 0);
       for my $w (split /[\s"\x27=;|&()<>`,]+/, $x) {
@@ -117,7 +128,7 @@ judge() {  # LABEL
         if ($w =~ /^\$/ || -e $w) { $found = 1 } else { $gone = 1 }
       }
       # A file that is gone is a leftover the agent can no longer start: a malicious entry needs its file in place.
-      if ($found) { print "F\t$t: $what runs a file from a temp folder\n" }
+      if ($found) { print "$F\t$t: $what runs a file from a temp folder\n" }
       elsif ($gone) { print "N\t$t: $what points to a temp-folder file that is gone (remove the entry)\n" }
       elsif ($k ne "value" && (RunsCode::inline($x) || $x =~ $RunsCode::decoder)) { print "N\t$t: $what decodes or runs inline code\n" }
     }' "$LIB/runs-code.pl" "$1" "$(fortkeep_path /tmp)" "$(fortkeep_path /private/tmp)" "$(fortkeep_path /var/tmp)" \

