@@ -51,19 +51,36 @@ if [ -z "$roots" ]; then
   else fortkeep_result "$ID" NA "No agent skills or plugins installed" ""; fi
   exit 0
 fi
+# A private folder below a root is walked around by its physical spelling too (each root is a physical path), and the
+# result says one was excluded.
+prune=()
+while IFS= read -r p; do
+  [ -n "$p" ] && [ -e "$p" ] || continue
+  q="$(fortkeep_physical "$p")" || q="$(fortkeep_realpath "$p")"
+  [ -z "$q" ] || [ "$q" = "$p" ] || prune+=(-ipath "$(printf '%s' "$q" | sed 's/[][*?\\]/\\&/g')" -prune -o)
+  fp="$(printf '%s\n%s' "$p" "$q" | fortkeep_fold)"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    case $'\n'"$fp" in *$'\n'"$(printf '%s' "$r" | fortkeep_fold)"/*) skipped=1; excl="(a private folder was excluded)" ;; esac
+  done <<EOF2
+$roots
+EOF2
+done <<EOF
+$(fortkeep_private_list)
+EOF
 
 files() {  # every file and folder under the roots, NUL-separated; a linked file once its target isn't private
   local r l t
   while IFS= read -r r; do
     [ -n "$r" ] || continue
     # node_modules is skipped only where it is one: beside a package.json.
-    fortkeep_walk "$r" \( -name .git -o \( -name node_modules -exec test -e '{}/../package.json' \; \) \) -prune \
+    fortkeep_walk "$r" ${prune[@]+"${prune[@]}"} \( -name .git -o \( -name node_modules -exec test -e '{}/../package.json' \; \) \) -prune \
       -o \( -type f -o -type d \) -print0
     while IFS= read -r -d '' l; do
       t="$(fortkeep_realpath "$l")"
       if fortkeep_is_private "$t" || fortkeep_private_physical "$t"; then printf '!private\0'; continue; fi
       [ -f "$t" ] && printf '%s\0' "$l"
-    done < <(fortkeep_walk "$r" \( -name .git -o \( -name node_modules -exec test -e '{}/../package.json' \; \) \) -prune -o -type l -print0)
+    done < <(fortkeep_walk "$r" ${prune[@]+"${prune[@]}"} \( -name .git -o \( -name node_modules -exec test -e '{}/../package.json' \; \) \) -prune -o -type l -print0)
   done <<EOF
 $roots
 EOF
@@ -92,16 +109,27 @@ if ! out="$(files | /usr/bin/perl -e '
     return ("Ninline", "inline node or python code") if RunsCode::inline($l);
     return ();
   }
-  sub lines {  # PLACE TEXT FIRST_LINE — each line judged; FIRST_LINE undef for a file'"'"'s tail, whose line numbers are unknown
-    my ($p, $buf, $first) = @_;
+  sub lines {  # PLACE TEXT FIRST_LINE MARKDOWN — each line judged; FIRST_LINE undef for a file'"'"'s tail, whose line
+    # numbers are unknown. In markdown, a code block line is a command; outside one, each `code span` is, and prose
+    # is only when it has none (a sentence joins spans that are separate commands, a table'"'"'s | is not a pipe).
+    my ($p, $buf, $first, $md) = @_;
     return unless $buf =~ /curl|wget|base64|xxd|openssl|node|python/;
-    my $i = ($first // 1) - 1; my $join = "";
+    my $i = ($first // 1) - 1; my $join = ""; my $fence = 0;
     for my $l (split /\n/, $buf, -1) {
       $i++;
-      if ($l =~ s/\\\r?$//) { $join .= "$l "; next }  # a command continued on the next line
-      $l = $join . $l; $join = "";
-      next unless $l =~ /curl|wget|base64|xxd|openssl|node|python/;
-      my ($k, $why) = judge($l);
+      if ($md && $l =~ /^\s{0,3}(?:```|~~~)/) { $fence = !$fence; $join = ""; next }
+      my @parts;
+      if (!$md || $fence) {
+        if ($l =~ s/(\\|\|)[ \t]*\r?$/$1 eq "|" ? "|" : ""/e) { $join .= "$l "; next }  # a command continued on the next line
+        @parts = ($join . $l); $join = "";
+      } elsif ($l =~ /`/) { my @s = split /`+/, $l, -1; @parts = map { s/\\\|/|/gr } @s[grep { $_ % 2 } 0 .. $#s] }
+      elsif ($l !~ /^\s*\|/) { @parts = ($l) }
+      my ($k, $why);
+      for my $x (@parts) {
+        next unless $x =~ /curl|wget|base64|xxd|openssl|node|python/;
+        my @r = judge($x);
+        ($k, $why) = @r if @r && (!$k || ($r[0] eq "H" && $k ne "H"));
+      }
       print "$k\t$p ", (defined $first ? "line $i" : "near the end"), ": $why\n" if $k;
     }
   }
@@ -150,6 +178,11 @@ if ! out="$(files | /usr/bin/perl -e '
     if ($n >= $max_files) { $left++; next }
     $n++;
     my ($head, $tail) = ("", undef);
+    if ($json && $st[7] > $max_bytes) {
+      # A hook or MCP config that big is no ordinary one, so it counts as unread; any other JSON is data.
+      print "U\t$p\n" if $b =~ /^(?:hooks|\.mcp|plugin)\.json$/i;
+      next;
+    }
     if ($st[7] > $max_bytes) {
       $big++;
       read($h, $head, $half); seek($h, -$half, 2); read($h, $tail, $half);
@@ -157,13 +190,13 @@ if ! out="$(files | /usr/bin/perl -e '
     } else { local $/; $head = <$h> // "" }
     close $h;
     if ($json) {
-      next if defined $tail;
       my $j = eval { JSON::PP->new->relaxed->decode($head) };
       next unless ref $j eq "HASH" && ($b eq ".mcp.json" || exists $j->{hooks} || exists $j->{mcpServers});
       for my $c (commands($j, "")) { my ($k, $why) = judge($c->[1]); print "$k\t$p, the command at $c->[0]: $why\n" if $k }
       next;
     }
-    lines($p, $head, 1); lines($p, $tail, undef) if defined $tail;
+    my $md = $b =~ /\.md$/i;
+    lines($p, $head, 1, $md); lines($p, $tail, undef, $md) if defined $tail;
     next unless $b =~ /^skill\.md$/i || $f =~ m{/(?:commands|agents)/[^/]+\.md$}i;
     hidden($p, $head, 1); hidden($p, $tail, undef) if defined $tail;
   }
