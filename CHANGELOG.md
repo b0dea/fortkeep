@@ -13,6 +13,10 @@ What changed in each release, for someone deciding whether to update. Each
   CrashStealer, LawfulRAT, ClickLock, Phexia, XCSSET, ChillyHell, BlueNoroff's GhostCall, the Shai-Hulud and
   s1ngularity worms, and the malicious Rust crates. A start-up item that pipes decoded code into `osascript` now
   fails, and Apple-looking labels are counted whatever their capitals.
+- **The repo scan finds invisible payloads and worm files.** Code hidden in invisible Unicode characters
+  (GlassWorm), hidden text in agent instruction files such as `CLAUDE.md` and `SKILL.md`, the Shai-Hulud and
+  Bitwarden CLI worm files, Xcode build phases that download and run code (XCSSET), and the SANDWORM_MODE, GlassWorm
+  and malicious Rust packages in lockfiles.
 
 ## 0.1.6
 

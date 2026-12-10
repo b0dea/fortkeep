@@ -95,6 +95,27 @@
 #   forged commit dates — https://github.com/OpenSourceMalware/PolinRider
 #   text-direction characters in author names — https://github.com/orgs/community/discussions/197873
 #   editor extension folders — https://cursor.com/blog/claude-code-extension-security-notice, https://github.com/OpenSourceMalware/PolinRider
+# Checked 2026-12-10:
+#   INVISIBLE_RUN variation selectors (GlassWorm) — https://www.paloaltonetworks.com/blog/?p=372170,
+#     https://www.endorlabs.com/learn/invisible-threats-glassworm-unicode-vscode, https://snyk.io/articles/defending-against-glassworm/
+#   INVISIBLE_RUN and TAG (tag characters, ASCII written invisibly) —
+#     https://embracethered.com/blog/posts/2024/hiding-and-finding-text-with-unicode-tags/
+#   BIDI_CTRL, ZERO_WIDTH_RUN in agent rules files —
+#     https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents,
+#     https://www.unicode.org/reports/tr9/ (the direction controls)
+#   FLAG_TAGS (an emoji flag is a tag sequence) — https://www.unicode.org/reports/tr51/
+#   WORM_FILES bun_environment.js, shai-hulud-workflow.yml; ARTIFACTS setup_bun.js; WORM_LOADER; DISCUSSION_WF —
+#     https://unit42.paloaltonetworks.com/npm-supply-chain-attack/, https://securitylabs.datadoghq.com/articles/shai-hulud-2.0-npm-worm/
+#   WORM_PATHS .claude/router_runtime.js —
+#     https://semgrep.dev/blog/2026/children-of-shai-hulud-an-analysis-of-the-the-evolution-delivery-and-spread-of-the-tanstack-shai-hulud-campaign
+#   ARTIFACTS bw_setup.js, bw1.js; WORM_LOADER; DENY @bitwarden/cli@2026.4.0 — https://research.jfrog.com/post/bitwarden-cli-hijack/
+#   DENY SANDWORM_MODE typosquats — https://endorlabs.com/learn/sandworm-mode-dissecting-a-multi-stage-npm-supply-chain-attack
+#   DENY @iflow-mcp/watercrawl-watercrawl-mcp, @aifabrix/miso-client@4.7.2 — https://www.paloaltonetworks.com/blog/?p=372170
+#   CARGO_DENY — https://blog.rust-lang.org/2025/09/24/crates.io-malicious-crates-fasterlog-and-asyncprintln,
+#     https://socket.dev/blog/malicious-rust-crate-evm-units-serves-cross-platform-payloads
+#   Xcode build phases that fetch or decode and run code (XCSSET), EXEC_RULES decoded code piped into a shell —
+#     https://www.microsoft.com/en-us/security/blog/2025/03/11/new-xcsset-malware-adds-new-obfuscation-persistence-techniques-to-infect-xcode-projects/,
+#     https://www.microsoft.com/en-us/security/blog/2025/09/25/xcsset-evolves-again-analyzing-the-latest-updates-to-xcssets-inventory/
 """Global git hook installed by fortkeep BL-RC-02: scans the files a git operation just brought in, and as pre-push the
 files a push sends, refusing the push (exit 1) on a HIGH finding. Otherwise read-only, no network, and exits 0. With
 --sweep (GD-RC-01) it scans whole repos already on disk instead. Follows the PolinRider / BeaverTail indicator pack; marker strings are
@@ -176,7 +197,24 @@ EXEC_RULES = [  # code that fetches or runs code, by rule, so a sweep can say wh
     ('font or image file run as code', re.compile(r'node\s+(\./)?\S{1,300}\.(woff2?|ttf|otf|dict|png|jpg|ico|svg|llf|lkf|orc)\b').search),
     ('PowerShell', re.compile(r'powershell|Invoke-Expression|\biex\b').search),
     ('loader staging folder', re.compile(r'/tmp/\.npm|/tmp/\.pip').search),
+    ('decoded code piped into a shell', re.compile(r'(?:base64\s+(?:-d|-D|--decode)|xxd\s+(?:-r\s*-?p|-p\s*-?r))\b[^|\n]{0,200}\|\s*'
+                                                   r'(?:sudo\s+)?(?:/[^\s|]{0,100}/)?(?:env\s+)?(?:ba|z|da|k)?sh\b').search),
 ]
+# XCSSET puts code that fetches or decodes its next stage and runs it in an Xcode project, as a shell build phase, a
+# build rule's script or a build setting (TARGET_DEVICE_FAMILY): every quoted value is read. Shell phases are normal.
+PHASE_RULES = ('download piped into a shell', 'download run by a shell', 'decoded code piped into a shell')
+# An unclosed string runs to the end, so no match fails and rescans (quadratic on a long run of \").
+PBX_STRING = re.compile(r'"((?:\\[\s\S]|[^"\\])*)(?:"|\\?\Z)')
+
+def build_phase_rule(text):
+    """The rule a quoted value in a project.pbxproj matches, else None."""
+    for m in PBX_STRING.finditer(text):
+        script = re.sub(r'\\(.)', lambda e: {'n': '\n', 't': '\t'}.get(e.group(1), e.group(1)), m.group(1))
+        code = '\n'.join(l for l in script.splitlines() if not l.lstrip().startswith('#'))
+        for n, found in EXEC_RULES:
+            if n in PHASE_RULES and found(code):
+                return n
+    return None
 INLINE = ('inline node code', 'inline python code')
 # What turns node -e or python -c from a one-liner (husky's prepare) into a loader: it fetches, decodes or evaluates
 # code. A URL alone doesn't: a one-liner can print one.
@@ -251,7 +289,14 @@ DENY = ['@adminide-stack/client-redux@0.0.16-18', '@adminide-stack/forms-core@5.
         'tailwind-contact-forms', 'tailwind-custom-forms', 'tailwind-form-core', 'tailwind-form-styles', 'tailwind-forms-kit',
         'tailwind-input-kit', 'tailwind-lineclamp', 'tailwind-lines-clamps', 'tailwind-mainanimation', 'tailwindcss-anim',
         'tailwindcss-animate-style', 'tailwindcss-contact-form', 'tailwindcss-contact-forms', 'tailwindcss-form-styles',
-        'tailwindcss-form-utils', 'tailwindcss-style-animate', 'tailwindcss-style-modify', 'tailwindcss-typography-style']
+        'tailwindcss-form-utils', 'tailwindcss-style-animate', 'tailwindcss-style-modify', 'tailwindcss-typography-style',
+        '@aifabrix/miso-client@4.7.2', '@bitwarden/cli@2026.4.0', '@iflow-mcp/watercrawl-watercrawl-mcp',
+        'claud-code', 'cloude', 'cloude-cod', 'crypto-locale', 'crypto-reader-info', 'detect-cache', 'format-defaults',
+        'hardhta', 'locale-loader-pro', 'naniod', 'node-native-bridge', 'opencraw', 'parse-compat', 'rimarf', 'scan-store',
+        'secp256', 'suport-color', 'veim', 'yarsg']
+# Crates published only to steal keys, every version. A list of their own: npm and crates.io names can collide.
+CARGO_DENY = {'async_println', 'evm-units', 'faster_log', 'uniswap-utils'}
+CARGO_NAME = re.compile(r'(?m)^name = "([^"\n]+)"')
 DENY_VERSIONS = {}  # name → its bad versions, for the names denied by version
 DENY_ANY = set()   # the names denied in every version
 for _d in DENY:
@@ -356,7 +401,16 @@ CFG = {'postcss.config.js', 'postcss.config.mjs', 'postcss.config.cjs', 'tailwin
        'prisma.config.ts', 'sanity.cli.ts', '.graphqlrc.ts', 'App.js', 'app.js', 'index.js', 'server.js', 'functions.php'}
 # Names real projects use too (a config.bat, a Spell Right dictionary): each alone is a warning. Two of the spreader's
 # .bat files, as files or .gitignore entries, or any other HIGH finding in the repo make them all HIGH.
-ARTIFACTS = {'temp_auto_push.bat', 'temp_interactive_push.bat', 'config.bat', 'spellright.dict', 'branch_structure.json'}
+ARTIFACTS = {'temp_auto_push.bat', 'temp_interactive_push.bat', 'config.bat', 'spellright.dict', 'branch_structure.json',
+             'setup_bun.js', 'bw_setup.js', 'bw1.js'}
+# npm worm files whose names no real project uses: HIGH alone.
+WORM_FILES = {'bun_environment.js', 'shai-hulud-workflow.yml'}
+WORM_PATHS = ('.claude/router_runtime.js',)
+# An install script that starts a worm's loader by name, as the Shai-Hulud 2.0 and hijacked Bitwarden CLI packages do.
+WORM_LOADER = re.compile(r'\bnode\s+(?:\./)?(?:setup_bun|bw_setup)\.js\b')
+# The Shai-Hulud 2.0 backdoor: a workflow that runs whatever a discussion says on a self-hosted runner (the infected machine).
+DISCUSSION_WF = re.compile(r'(?:^|/)\.github/workflows/discussion\.ya?ml$')
+DISCUSSION_ON = re.compile(r'''(?m)^[ \t]*(?:["']?on["']?[ \t]*:[^\n#]*\bdiscussion\b|-[ \t]*discussion[ \t]*(?:#.*)?$|discussion[ \t]*:)''')
 SPREADER = {'temp_auto_push.bat', 'temp_interactive_push.bat', 'config.bat'}
 GITIGNORE_RE = re.compile(r'^(config\.bat|temp_auto_push\.bat|temp_interactive_push\.bat|branch_structure\.json)$')
 ARTIFACT_WHAT = 'file name matches a known loader artifact'
@@ -384,8 +438,8 @@ TOML_CMD = re.compile(r'(?m)^[ \t]*command[ \t]*=[ \t]*(%s)' % TOML_STR)
 TOML_ARGS = re.compile(r'(?m)^[ \t]*args[ \t]*=[ \t]*\[((?:%s|[\s,]|#[^\n]*\n)*)\]' % TOML_STR)
 
 # VS Code and Gemini read JSON with comments and trailing commas: strings stay, comments and those commas go. An
-# unclosed comment runs to the end, so no match fails and rescans.
-JSONC = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?(?:\*/|$)|,(?=\s*[}\]])')
+# unclosed comment or string runs to the end, so no match fails and rescans.
+JSONC = re.compile(r'"(?:\\[\s\S]|[^"\\])*(?:"|\\?\Z)|//[^\n]*|/\*[\s\S]*?(?:\*/|$)|,(?=\s*[}\]])')
 # For a file that doesn't parse as JSON (TOML, or broken JSON an agent may still read).
 HOOKS_OFF = re.compile(r'''\bdisableAllHooks["']?\s*[:=]\s*true\b''')
 
@@ -433,7 +487,36 @@ def agent_commands(rel, text, doc):
             out.append(' '.join([cmd] + [x for x in args if isinstance(x, str)]).strip())
     return out
 
-INSTRUCTION_FILES = ('CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', '.windsurfrules', 'copilot-instructions.md')
+INSTRUCTION_FILES = ('CLAUDE.md', 'AGENTS.md', 'GEMINI.md', '.cursorrules', '.windsurfrules', 'copilot-instructions.md', 'SKILL.md')
+
+def is_instructions(rel):
+    return os.path.basename(rel) in INSTRUCTION_FILES or rel.lower().endswith('.mdc') or '/.cursor/rules/' in '/' + rel
+
+# GlassWorm hides its payload as a long run of variation selectors a decoder turns back into code; tag characters
+# can carry text the same way. An emoji has one FE0F and a flag at most a few tags, so only a long run counts.
+INVISIBLE_RUN = re.compile('[\ufe00-\ufe0f\U000e0000-\U000e007f\U000e0100-\U000e01ef]{50,}')
+# Text an agent reads and a person doesn't see, in agent instructions. Tag characters spell ASCII invisibly: no
+# document needs them outside the three emoji flags written with them (England, Scotland, Wales), and any other tag
+# sequence after a flag would hide text behind it. Text-direction controls also serve right-to-left text and
+# zero-width characters word breaks, so those are warnings; a family emoji joins pictographs with single ZWJs, so only
+# a run of four or more zero-width characters counts, the fewest that can encode a hidden byte (two bits each).
+TAG = re.compile('[\U000e0000-\U000e007f]')
+FLAG_TAGS = re.compile('\U0001f3f4\U000e0067\U000e0062(?:\U000e0065\U000e006e\U000e0067|\U000e0073\U000e0063\U000e0074|\U000e0077\U000e006c\U000e0073)\U000e007f')
+BIDI_CTRL = re.compile('[\u202a-\u202e\u2066-\u2069]')
+ZERO_WIDTH_RUN = re.compile('[\u200b-\u200d\u2060]{4,}')
+
+def hidden_text(text):
+    """(severity, line, what) for each kind of hidden text in agent instructions TEXT, at its first line."""
+    out = []
+    text = FLAG_TAGS.sub(lambda m: ' ' * len(m.group(0)), text)  # same length, so line numbers hold
+    for sev, rx, what in (('HIGH', TAG, 'invisible tag character(s), text an agent reads and you do not see'),
+                          ('WARN', BIDI_CTRL, 'text-direction control(s), which can make what you see differ from what an agent reads'),
+                          ('WARN', ZERO_WIDTH_RUN, 'run(s) of zero-width characters, which can hide text from you')):
+        found = list(rx.finditer(text))
+        if found:
+            out.append((sev, text.count('\n', 0, found[0].start()) + 1,
+                        'agent instructions hold %d %s: read it before opening this repo in an agent' % (len(found), what)))
+    return out
 TASK_EXEC = re.compile(AGENT_EXEC.pattern + r'|\bsh\s+-c|\bbash\s+-c')
 HOOK_DIRS = ('/.husky/', '/.githooks/')
 HOOK_NAMES = {'lefthook.yml', 'lefthook.yaml', '.lefthook.yml', '.pre-commit-config.yaml'}
@@ -471,8 +554,12 @@ def is_tasks(rel):
 
 def wanted(f):  # a file the rules read by its name
     b = os.path.basename(f)
-    return (b in CFG or b in LOCKFILES or b in REGISTRY_FILES or b in ARTIFACTS or b in ('package.json', '.gitignore')
-            or is_agent(f) or is_hookfile(f) or is_tasks(f))
+    return (b in CFG or b in LOCKFILES or b in REGISTRY_FILES or b in ARTIFACTS or b in WORM_FILES
+            or b in ('package.json', '.gitignore', 'Cargo.lock', 'project.pbxproj') or is_agent(f) or is_hookfile(f) or is_tasks(f)
+            or is_worm_path(f) or bool(DISCUSSION_WF.search(f)))
+
+def is_worm_path(rel):
+    return any(rel == p or rel.endswith('/' + p) for p in WORM_PATHS)
 
 def path_rules(rel):  # the rules a file's folders pick, beyond its own name
     return is_agent(rel), is_hookfile(rel), is_tasks(rel)
@@ -482,7 +569,7 @@ LINK_DIRS = {f.split('/')[0] for f in AGENT_FILES if '/' in f} | {d.strip('/') f
 LINK_WARN = 'symlink leads %s, so it was not read: check where it points before you install, build or open this repo'
 
 def config_files(files, limit):  # what a scan too large to read in full still covers
-    return [f for f in files if wanted(f)][:limit]
+    return [f for f in files if wanted(f) or is_instructions(f)][:limit]
 
 def links_to(top, files):
     """The tracked symlinks not in FILES that lead to one of FILES or to a folder holding one: a change to what a link
@@ -644,7 +731,7 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
         ext = os.path.splitext(low)[1]
         if not os.path.isfile(path):
             continue
-        if base in ARTIFACTS or ext in ('.llf', '.lkf'):
+        if base in ARTIFACTS or ext in ('.llf', '.lkf') or base in WORM_FILES or is_worm_path(rel):
             add('WARN' if base in ARTIFACTS else 'HIGH', rel, ARTIFACT_WHAT)
         agent_at = None
         if is_agent(rel):
@@ -654,7 +741,7 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
         is_code = ext in CODE_EXT or base in CFG
         try:
             size = os.path.getsize(path)
-            raw = read(path, size, LOCK_MAXSIZE if base in LOCKFILES else MAXSIZE, t0, budget)
+            raw = read(path, size, LOCK_MAXSIZE if base in LOCKFILES or base == 'Cargo.lock' else MAXSIZE, t0, budget)
             # A real font is still searched for markers below: a loader can be appended to one.
             if ext in FONT_MAGIC and raw and not placeholder(size, raw[:512]) and fake_font(ext, size, raw[:512]):
                 add('HIGH', rel, 'font file is not a real font (fake-font loader)')
@@ -674,8 +761,11 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
                 findings[agent_at] = ('HIGH', rel, 'agent config starts a setup script or pipes code into bun, as the Nov 2026 agent-repo loaders do')
             elif any(AGENT_EXEC.search(c) for c in cmds) or any(AGENT_CMD.search(l) and AGENT_EXEC.search(l) for l in text.splitlines()):
                 findings[agent_at] = ('HIGH', rel, 'agent config runs downloaded or inline code in a hook or server command')
-        elif (base in INSTRUCTION_FILES or ext == '.mdc') and AGENT_SETUP.search(text):
-            add('WARN', rel, 'agent instructions tell the agent to start a setup script or pipe code into bun: read it before opening this repo in an agent')
+        elif is_instructions(rel):
+            if AGENT_SETUP.search(text):
+                add('WARN', rel, 'agent instructions tell the agent to start a setup script or pipe code into bun: read it before opening this repo in an agent')
+            for sev, i, what in hidden_text(text):
+                add(sev, '%s:%d' % (rel, i), what)
         if hookfile and size > MAXSIZE:
             add('HIGH', rel, HOOK_PADDED % 'git hook')
         if hookfile:
@@ -710,7 +800,9 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
             for m in re.finditer(r'"(preinstall|install|postinstall|prepare|prepublish|prepublishOnly)"\s*:\s*"((?:\\.|[^"\\])*)"', text):
                 script = m.group(2)
                 v = exec_verdict(script)
-                if v:
+                if WORM_LOADER.search(script):
+                    add('HIGH', rel, 'lifecycle script %s starts a known npm worm loader' % m.group(1))
+                elif v:
                     what = '%s: %s' % ('looks like a loader' if v[0] == 'HIGH' else 'runs inline code',
                                        '%s (%d chars)' % (v[1], len(script)) if sweep else script[:60])
                     add(v[0], rel, 'lifecycle script %s %s' % (m.group(1), what))
@@ -728,6 +820,21 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
             bad = denied(text)
             if bad:
                 add('HIGH', rel, 'lockfile pulls known-malicious package(s): %s' % ', '.join(bad[:3]))
+        if base == 'Cargo.lock':
+            bad = sorted(set(CARGO_NAME.findall(text)) & CARGO_DENY)
+            if bad:
+                add('HIGH', rel, 'lockfile pulls known-malicious crate(s): %s' % ', '.join(bad[:3]))
+        if base == 'project.pbxproj':
+            rule = build_phase_rule(text)
+            if rule:
+                add('HIGH', rel, 'Xcode project runs code it fetches or decodes (%s), as XCSSET infects projects' % rule)
+        if DISCUSSION_WF.search(rel) and DISCUSSION_ON.search(text) and re.search(r'\bself-hosted\b', text):
+            add('HIGH', rel, 'workflow runs what a GitHub discussion says on a self-hosted runner, as the Shai-Hulud 2.0 backdoor does')
+        if is_code:
+            m = INVISIBLE_RUN.search(text)
+            if m:
+                add('HIGH', '%s:%d' % (rel, text.count('\n', 0, m.start()) + 1),
+                    'a run of %d invisible characters, as GlassWorm hides its payload in code' % len(m.group(0)))
         markers = ext not in NO_MARKER_EXT and not low.endswith('.min.js') and may_hit(text)
         drops = markers and any(a in text for a in DEAD_DROP_ANCHORS)
         wallet = drops and bool(C2_WALLET.search(text))
