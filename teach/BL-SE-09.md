@@ -17,7 +17,7 @@ The check looks at these files in your home folder: `.npmrc` (`_authToken`, `_au
 - Git: run `git config --global credential.helper osxkeychain`, then delete `~/.git-credentials` (and the `store` line in `~/.gitconfig`). Your next push asks once and saves the login in the Keychain.
 - Docker: install Docker Desktop, or `brew install docker-credential-helper`, set `"credsStore": "osxkeychain"` in `~/.docker/config.json`, run `docker logout` and log in again.
 - npm, Yarn: replace the token with a reference, `//registry.npmjs.org/:_authToken=${NPM_TOKEN}`, and export `NPM_TOKEN` from your password manager's command line tool when you publish. Then revoke the old token on npmjs.com.
-- pip, Cargo, netrc: remove the password or token and use an environment variable (`TWINE_PASSWORD`, `CARGO_REGISTRIES_<NAME>_TOKEN`) or a credential provider, or use the Keychain-backed tool for that service.
+- pip, Cargo, netrc: remove the password or token and use an environment variable ([`TWINE_PASSWORD`](https://twine.readthedocs.io/en/stable/), [`CARGO_REGISTRY_TOKEN` or `CARGO_REGISTRIES_<name>_TOKEN`](https://doc.rust-lang.org/cargo/reference/config.html)) or a credential provider, or use the Keychain-backed tool for that service.
 - Anything that sat in a plain file was readable by every program you ran, so revoke it and make a new one.
 
 **What the agent is doing:** reading the files above and looking only for the key names, never printing a value; for Docker it counts logins. It asks git for `credential.helper` unless the Command Line Tools are missing (running git then would open Apple's install dialog). A file in a private folder is skipped, and one it can't read is named in the note.
