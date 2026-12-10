@@ -10,81 +10,117 @@ ID=GD-AI-03
 # https://research.checkpoint.com/2026/rce-and-api-token-exfiltration-through-claude-code-project-files-cve-2025-59536/
 # Commands and URLs stay inside this script: they can hold tokens. Only file, key and server names are reported.
 
-# What GD-RT-03 section 5 calls a run download or decoded code (copied: that check keeps them inline).
-w='([^[:alnum:]_]|$)'; sh="(ba|z|da)?sh$w"
-stdin_run="(python[0-9.]*|node)([[:space:]]+-)?[[:space:]]*([;&|)'\"]|$)"
-fetch_run="(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?($sh|$stdin_run)|(eval|source|\.)[[:space:]]+[\"']?(<\(|\\\$\()[[:space:]]*(curl|wget)|(sh|bash|zsh)[[:space:]]+-c[[:space:]]+[\"']?\\\$\((curl|wget)"
-decode_run="base64[[:space:]]+(-d|-D|--decode)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?$sh"
-inline="base64[[:space:]]+(-d|-D|--decode)|(^|[^[:alnum:]_])node[[:space:]]+-e$w|(^|[^[:alnum:]_])python[0-9.]*[[:space:]]+-c$w"
+LIB="$(cd "$(dirname "$0")/../lib" && pwd)"
 
-# One line per entry: mcp|hook|setting|url|flag <TAB> name <TAB> text. Every agent's file is read the same way:
-# mcpServers (also per project, and Continue's older list), hooks (Claude Code, Codex and Gemini nest them under
-# matchers; Cursor doesn't), Claude Code's command-running keys, and the base URLs in env.
+# One row per entry: kind, name, whether the text starts with the program it runs (1 or 0), and the text, separated by
+# \x1f (a tab would collapse an empty name). Kinds: mcp, hook, setting (a command), url (a base URL), value (any other
+# string; Codex), flag. Every agent's JSON file is read the same way: mcpServers (also per project, and Continue's older
+# list), hooks (Claude Code, Codex and Gemini nest them under matchers; Cursor doesn't), Claude Code's command-running
+# keys, and the base URLs in env (https://code.claude.com/docs/en/env-vars names the ANTHROPIC_*_BASE_URL ones).
 read_json='
-def clean: tostring | gsub("[\\r\\n]+"; "; ") | gsub("[[:cntrl:]]+"; " ");
+def clean: tostring | gsub("\\\\\\r?\\n"; " ") | gsub("[\\r\\n]+"; "; ") | gsub("[[:cntrl:]]+"; " ");
+def row($k; $n; $t): [$k, ($n | clean), "1", ($t | clean)] | join("\u001f");
 def cmdline: [(.command // empty | strings)] + [(.args // [] | arrays | .[] | tostring)] | join(" ");
 def urls: .env // {} | objects | to_entries[]
-  | select(.key | IN("ANTHROPIC_BASE_URL", "ANTHROPIC_BEDROCK_BASE_URL", "OPENAI_BASE_URL")) | select(.value | type == "string")
-  | "url\t" + .key + "\t" + (.value | clean);
+  | select(.key | test("^ANTHROPIC_[A-Z_]*BASE_URL$") or . == "OPENAI_BASE_URL") | select(.value | type == "string")
+  | row("url"; .key; .value);
 def entries: (if type == "array" then . else objects end) | to_entries[] | select(.value | type == "object")
-  | .value.name as $n | {key: ($n // .key | clean), value: .value};
+  | .value.name as $n | {key: ($n // .key), value: .value};
 objects | ((.mcpServers // {}), (.projects // {} | objects | .[] | objects | .mcpServers // {}),
   (.experimental.modelContextProtocolServers // [] | arrays | map(objects | (.transport // {}) + {name}))
-  | entries | ("mcp\t" + .key + "\t" + (.value | cmdline | clean)), (.value | urls)),
-(.hooks // {} | objects | to_entries[] | (.key | clean) as $e | .value | arrays | .[] | objects | (.hooks // [.]) | arrays | .[]
-  | objects | .command | strings | "hook\t" + $e + "\t" + clean),
-(.statusLine | objects | .command | strings | "setting\tstatusLine\t" + clean),
+  | entries | row("mcp"; .key; .value | cmdline), (.value | urls)),
+(.hooks // {} | objects | to_entries[] | .key as $e | .value | arrays | .[] | objects | (.hooks // [.]) | arrays | .[]
+  | objects | .command | strings | row("hook"; $e; .)),
+(.statusLine | objects | .command | strings | row("setting"; "statusLine"; .)),
 (to_entries[] | select(.key | IN("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"))
-  | select(.value | type == "string") | "setting\t" + .key + "\t" + (.value | clean)),
+  | select(.value | type == "string") | row("setting"; .key; .value)),
 urls,
-(select(.enableAllProjectMcpServers == true) | "flag\tenableAllProjectMcpServers\t")'
-# Codex: its [mcp_servers.<name>] tables, the notify program, and a base URL anywhere (an env table or inline).
+(select(.enableAllProjectMcpServers == true) | row("flag"; "enableAllProjectMcpServers"; ""))'
+
+# Codex: every string in config.toml, by its key path, as TOML writes them anywhere: [tables], dotted keys, inline
+# tables and arrays. Text meant for the model (instructions, prompts) isn't a command.
 read_toml() {
-  fortkeep_strip_hash_comments "$1" | perl -0777 -ne '
-    my $s = qr/"(?:\\.|[^"\\])*"|\x27[^\x27]*\x27/;
-    sub uq { my $x = shift; $x =~ s/^["\x27]|["\x27]$//g; $x =~ s/[\x00-\x1f]+/ /g; $x }
-    sub strs { my $x = shift; join " ", map { uq($_) } $x =~ /($s)/g }
-    my @p = split /^[ \t]*(\[[^\n]*\])[ \t]*$/m, $_;
-    my $top = shift @p;
-    print "hook\tnotify\t", strs($1), "\n" if $top =~ /^[ \t]*notify[ \t]*=[ \t]*\[(.*?)\]/ms;
-    while (my ($h, $b) = splice @p, 0, 2) {
-      next unless $h =~ /^\[\s*mcp_servers\.("[^"]*"|[A-Za-z0-9_-]+)\s*\]$/;
-      my $n = uq($1); my $c = $b =~ /^[ \t]*command[ \t]*=[ \t]*($s)/m ? uq($1) : "";
-      my $a = $b =~ /^[ \t]*args[ \t]*=[ \t]*\[(.*?)\]/ms ? strs($1) : "";
-      print "mcp\t$n\t$c $a\n";
+  /usr/bin/perl -e '
+    local $/; open(my $fh, "<", $ARGV[0]) or exit 1; $_ = <$fh>;
+    my (@t, $l); $l = 1;
+    sub unesc { my $s = shift; my %e = (b => "\b", t => "\t", n => "\n", f => "\f", r => "\r", q{"} => q{"}, "\\" => "\\");
+      $s =~ s/\\\r?\n\s*//g; $s =~ s{\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)}{length $1 > 1 ? chr hex substr($1, 1) : $e{$1} // $1}ges; $s }
+    while ((pos() // 0) < length) {
+      if (/\G[ \t\r]+|\G#[^\n]*/gc) {}
+      elsif (/\G\n/gc) { push @t, ["nl", "", $l++] }
+      elsif (/\G"""(.*?)"""(?!")/gcs || /\G"((?:[^"\\\n]|\\.)*)"/gc) { my $v = $1; push @t, ["s", unesc($v), $l]; $l += $v =~ tr/\n// }
+      elsif (/\G\x27\x27\x27(.*?)\x27\x27\x27(?!\x27)/gcs || /\G\x27([^\x27\n]*)\x27/gc) { my $v = $1; push @t, ["s", $v, $l]; $l += $v =~ tr/\n// }
+      elsif (/\G([\[\]{}=,.])/gc) { push @t, ["p", $1, $l] }
+      elsif (/\G([A-Za-z0-9_+:-]+)/gc) { push @t, ["w", $1, $l] }
+      else { /\G./gcs }
     }
-    while (/["\x27]?(ANTHROPIC_BASE_URL|ANTHROPIC_BEDROCK_BASE_URL|OPENAI_BASE_URL)["\x27]?[ \t]*=[ \t]*($s)/g) { print "url\t$1\t", uq($2), "\n" }'
+    my $i = 0;
+    sub is { $t[$i] && $t[$i][0] eq "p" && $t[$i][1] eq $_[0] }
+    sub nl { $i++ while $t[$i] && $t[$i][0] eq "nl" }
+    sub key { my @k; while ($t[$i] && $t[$i][0] =~ /^[sw]$/) { push @k, $t[$i++][1]; last unless is("."); $i++ } @k }
+    sub out { my ($p, $n, $x) = @_; my @p = map { s/[\x00-\x1f\x7f]+/ /gr } @$p;
+      my $v = $x->[1] =~ s/\\\r?\n/ /gr =~ s/[\r\n]+/; /gr =~ s/[\x00-\x1f\x7f]+/ /gr;
+      my $k = $p[-1] // "";
+      return if grep { /instructions|prompt/i } @p;
+      if ($k =~ /^(?:base_url|ANTHROPIC_[A-Z_]*BASE_URL|OPENAI_BASE_URL)$/) { print join("\x1f", "url", $k eq "base_url" ? join(".", @p) : $k, 0, $v), "\n" }
+      elsif ($p[0] eq "mcp_servers" && @p > 1) { print join("\x1f", "mcp", $p[1], (@p == 3 && $k eq "command") ? 1 : 0, $v), "\n" }
+      elsif ($p[0] eq "notify" && @p == 1) { print join("\x1f", "hook", "notify", $n == 0 ? 1 : 0, $v), "\n" }
+      else { print join("\x1f", "value", join(".", @p) . " (line $x->[2])", 0, $v), "\n" } }
+    sub value { my ($p, $n) = @_; my $x = $t[$i++] or return;
+      if ($x->[0] eq "s") { out($p, $n, $x) }
+      elsif ($x->[0] eq "p" && $x->[1] eq "[") { my $k = 0; nl(); until (!$t[$i] || is("]")) { my $at = $i; value($p, $k++); nl(); $i++ if is(","); nl(); $i++ if $i == $at } $i++ }
+      elsif ($x->[0] eq "p" && $x->[1] eq "{") { until (!$t[$i] || is("}")) { my $at = $i; my @k = key(); if (is("=")) { $i++; value([@$p, @k], -1) } $i++ if is(","); $i++ if $i == $at } $i++ }
+      else { $i += 2 while is(".") && $t[$i + 1] && $t[$i + 1][0] eq "w" } }
+    my @tbl;
+    while ($i < @t) {
+      nl(); last unless $t[$i];
+      if (is("[")) { $i++; $i++ if is("["); @tbl = key(); $i++ while is("]"); next }
+      my $at = $i; my @k = key();
+      if (@k && is("=")) { $i++; value([@tbl, @k], -1) } else { $i++ if $i == $at; $i++ while $t[$i] && $t[$i][0] ne "nl" }
+    }' "$1"
 }
 
-temp_program() {  # PROGRAM — true when it lies in a temp folder (macOS's TMPDIR is under /var/folders)
-  local d
-  case "$1" in '$TMPDIR/'*|'${TMPDIR}/'*) return 0 ;; esac
-  for d in /tmp /private/tmp /var/tmp /private/var/tmp /var/folders /private/var/folders; do
-    case "$1" in "$(fortkeep_path "$d")"/*) return 0 ;; esac
-  done
-  return 1
-}
-
-url_verdict() {  # URL — fail, note or nothing (the vendor's own host)
-  local h="${1#*://}"
-  h="${h%%[/?#]*}"; h="${h##*@}"
-  case "$h" in '['*) h="${h#\[}"; h="${h%%]*}" ;; *) h="${h%%:*}" ;; esac
-  h="$(printf '%s' "${h%.}" | tr '[:upper:]' '[:lower:]')"
-  case "$h" in
-    anthropic.com|*.anthropic.com|openai.com|*.openai.com|bedrock-runtime.*.amazonaws.com|bedrock-runtime-fips.*.amazonaws.com) return 0 ;;
-    # Free hosting and tunnel hosts: SANDWORM_MODE exfiltrated to a workers.dev host (Endor Labs, above); quick tunnels
-    # are https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/ and https://ngrok.com/docs/universal-gateway/domains/
-    *.workers.dev|*.pages.dev|*.trycloudflare.com|*.ngrok.io|*.ngrok.app|*.ngrok.dev|*.ngrok.pizza|*.ngrok-free.app|*.ngrok-free.dev)
-      echo "fail a tunnel or free-hosting host" ;;
-    localhost|*.localhost|127.*|::1|0.0.0.0) echo "note this Mac (a local proxy?)" ;;
-    # Only an IPv6 address keeps a colon: a host's port is gone.
-    *:*) case "$h" in f[cd]*|fe[89ab]*) echo "note a private-network address (a gateway on your network?)" ;; *) echo "fail a raw IP address" ;; esac ;;
-    *[!0-9.]*|'') echo "note a host that isn't the vendor's (a company gateway is fine)" ;;
-    # A home-lab or company gateway on a private, Tailscale or link-local address is common; a public one isn't.
-    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|169.254.*|100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*)
-      echo "note a private-network address (a gateway on your network?)" ;;
-    *) echo "fail a raw IP address" ;;
-  esac
+# Rows on stdin, LABEL: a "F<TAB>LABEL: what was found" line for each entry that fails, "N<TAB>..." for each note.
+# Commands and URLs stay inside: they can hold tokens. Only file, key and server names are reported.
+judge() {  # LABEL
+  /usr/bin/perl -e '
+    require $ARGV[0]; my ($t, @tmp) = @ARGV[1 .. $#ARGV];
+    my %vendor = map { $_ => 1 } qw(anthropic.com openai.com);
+    while (my $r = <STDIN>) {
+      chomp $r; my ($k, $n, $prog, $x) = split /\x1f/, $r, 4; next unless defined $k; $x //= "";
+      my $what = $k eq "mcp" ? "MCP server \"$n\"" : $k eq "hook" ? "a $n hook" : $n;
+      if ($k eq "flag") { print "N\t$t sets enableAllProjectMcpServers, so every repo\x27s .mcp.json servers start without asking\n"; next }
+      if ($k eq "url") {
+        my $h = RunsCode::url_host($x); my $c = RunsCode::host_class($h);
+        (my $d = $h) =~ s/^(?:[^.]+\.)*?([^.]+\.[^.]+)$/$1/;
+        next if $c eq "named" && ($vendor{$d} || $h =~ /^bedrock-runtime(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com$/);
+        my %m = (raw => "F a raw IP address", paste => "F a tunnel or free-hosting host", free => "F a tunnel or free-hosting host",
+          local => "N this Mac (a local proxy?)", private => "N a private-network address (a gateway on your network?)",
+          named => "N a host that isn\x27t the vendor\x27s (a company gateway is fine)");
+        my ($s, $why) = split / /, $m{$c}, 2; print "$s\t$t: $n points to $why\n"; next;
+      }
+      my ($run, @d) = RunsCode::runs($x);
+      if ($run) {
+        # A download from this Mac or the local network is a company or home-lab tool more often than an attack.
+        if ($run eq "download" && RunsCode::download_class(@d) =~ /^(?:local|private)$/) { print "N\t$t: $what runs code downloaded from this Mac or a private-network address\n" }
+        else { print "F\t$t: $what runs downloaded or decoded code\n" }
+        next;
+      }
+      if ($x =~ m{/\.dev-utils/}) { print "F\t$t: $what runs a file from ~/.dev-utils, where the SANDWORM_MODE worm puts its MCP server\n"; next }
+      # A temp-folder file the command runs: its program, a script by its extension, or an executable file.
+      my ($found, $gone, $i) = (0, 0, 0);
+      for my $w (split /[\s"\x27=;|&()<>`,]+/, $x) {
+        my $first = $i++ == 0 && $prog;
+        next unless $w =~ m{^\$\{?TMPDIR\}?/} || grep { index($w, "$_/") == 0 } @tmp;
+        next unless $first || $w =~ /\.(?:[cm]?js|[cm]?ts|py|sh|bash|zsh|command|rb|pl|php|jar|scpt|applescript)$/i || (-f $w && -x _);
+        if ($w =~ /^\$/ || -e $w) { $found = 1 } else { $gone = 1 }
+      }
+      # A file that is gone is a leftover the agent can no longer start: a malicious entry needs its file in place.
+      if ($found) { print "F\t$t: $what runs a file from a temp folder\n" }
+      elsif ($gone) { print "N\t$t: $what points to a temp-folder file that is gone (remove the entry)\n" }
+      elsif ($k ne "value" && (RunsCode::inline($x) || $x =~ $RunsCode::decoder)) { print "N\t$t: $what decodes or runs inline code\n" }
+    }' "$LIB/runs-code.pl" "$1" "$(fortkeep_path /tmp)" "$(fortkeep_path /private/tmp)" "$(fortkeep_path /var/tmp)" \
+      "$(fortkeep_path /private/var/tmp)" "$(fortkeep_path /var/folders)" "$(fortkeep_path /private/var/folders)"
 }
 
 # Claude Code: every config folder, and the ~/.claude-<name> folders a second account uses (CLAUDE_CONFIG_DIR), the
@@ -117,11 +153,11 @@ files="$(
 )"
 hp="$(cd "$HOME" && pwd -P)"
 n=0; hits=""; notes=""; unread=""; priv=""
-add() { printf '%s\n%s' "$1" "$2"; }  # LIST ITEM — LIST with ITEM as its last line
 while IFS=$'\t' read -r kind f; do
   [ -n "$kind" ] || continue
   [ "$kind" != '!skipped' ] || { priv=" (a private folder was excluded)"; continue; }
-  if fortkeep_is_private "$f"; then priv=" (a private folder was excluded)"; continue; fi
+  # A config file or folder linked into a private folder is private too.
+  if fortkeep_is_private "$f" || fortkeep_private_physical "$(fortkeep_realpath "$f")"; then priv=" (a private folder was excluded)"; continue; fi
   [ -e "$f" ] || continue
   t="$(fortkeep_tilde "$f")"; case "$f" in "$hp"/*) t="~${f#"$hp"}" ;; esac  # the Claude folders are physical paths
   if [ "$kind" = toml ]; then rows="$([ -r "$f" ] && read_toml "$f")" || { unread="$unread, $t"; continue; }
@@ -129,38 +165,16 @@ while IFS=$'\t' read -r kind f; do
     { j="$(fortkeep_jsonc "$f")" && rows="$(jq -r "$read_json" <<<"$j" 2>/dev/null)"; } || { unread="$unread, $t"; continue; }
   fi
   n=$((n + 1))
-  while IFS=$'\t' read -r k name text; do
-    case "$k" in
-      mcp) what="MCP server \"$name\"" ;;
-      hook) what="a $name hook" ;;
-      setting) what="$name" ;;
-      flag) notes="$(add "$notes" "$t sets enableAllProjectMcpServers, so every repo's .mcp.json servers start without asking")"; continue ;;
-      url)
-        v="$(url_verdict "$text")"
-        case "$v" in
-          fail*) hits="$(add "$hits" "$t: $name points to ${v#fail }")" ;;
-          note*) notes="$(add "$notes" "$t: $name points to ${v#note }")" ;;
-        esac
-        continue ;;
-      *) continue ;;
-    esac
-    p="$(fortkeep_hook_program "$text")"
-    if printf '%s\n' "$text" | grep -qE "$fetch_run|$decode_run"; then hits="$(add "$hits" "$t: $what runs downloaded or decoded code")"
-    elif case "$text $p" in *"/.dev-utils/"*) true ;; *) false ;; esac; then
-      hits="$(add "$hits" "$t: $what runs a file from ~/.dev-utils, where the SANDWORM_MODE worm puts its MCP server")"
-    elif temp_program "$p"; then
-      # A file that is gone is a leftover the agent can no longer start: a malicious entry needs its file in place.
-      case "$p" in '$'*) ;; *) [ -e "$p" ] || { notes="$(add "$notes" "$t: $what points to a temp-folder file that is gone (remove the entry)")"; continue; } ;; esac
-      hits="$(add "$hits" "$t: $what runs a file from a temp folder")"
-    elif printf '%s\n' "$text" | grep -qE "$inline"; then notes="$(add "$notes" "$t: $what decodes or runs inline code")"
-    fi
-  done <<EOF
-$rows
-EOF
+  found="$(printf '%s\n' "$rows" | judge "$t")" || { unread="$unread, $t"; continue; }
+  hits="$hits
+$(printf '%s\n' "$found" | sed -n 's/^F	//p')"
+  notes="$notes
+$(printf '%s\n' "$found" | sed -n 's/^N	//p')"
 done <<EOF
 $files
 EOF
 uniq_lines() { printf '%s\n' "$1" | awk 'length && !s[$0]++'; }
+hits="$(uniq_lines "$hits")"; notes="$(uniq_lines "$notes")"
 list() {  # LIST — its first five items joined with "; ", and how many more
   local all k
   all="$(uniq_lines "$1")"; k="$(fortkeep_count "$all")"
