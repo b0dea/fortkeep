@@ -11,7 +11,7 @@
     git config --global --get-all credential.helper
     grep -c password ~/.netrc ~/.pypirc
 
-The check looks at these files in your home folder: `.npmrc` (`_authToken`, `_auth`, `_password`), `.yarnrc.yml` (`npmAuthToken`), `.git-credentials` and `.config/git/credentials`, `.netrc` (`password`), `.pypirc` (`password`), `.cargo/credentials.toml` and `.cargo/credentials` (`token`), and `.docker/config.json` (a login with no credential store). It also reads git's global `credential.helper`, and fails when it is `store`. A value that is only an environment reference such as `${NPM_TOKEN}` is fine.
+The check looks at these files in your home folder: `.npmrc` (`_authToken`, `_auth`, `_password`), `.yarnrc.yml` (`npmAuthToken`, `npmAuthIdent`), `.git-credentials` and `.config/git/credentials`, `.netrc` (`password`), `.pypirc` (`password`), `.cargo/credentials.toml` and `.cargo/credentials` (`token`), and `.docker/config.json` (any `auth` entry left in it, even when a credential store is set; logging out and back in to that registry, or deleting the stale entry, clears it). It also reads git's global `credential.helper` and URL-scoped `credential.<url>.helper` settings, including included files, and fails when one is `store`. A value that is only an environment reference such as `${NPM_TOKEN}` is fine.
 
 **How to fix:** by hand, one file at a time; fortkeep changes none of them.
 - Git: run `git config --global credential.helper osxkeychain`, then delete `~/.git-credentials` (and the `store` line in `~/.gitconfig`). Your next push asks once and saves the login in the Keychain.

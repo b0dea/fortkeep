@@ -33,7 +33,7 @@ EOF2
 }
 
 lit "$HOME/.npmrc" '_authToken|_auth|_password'
-lit "$HOME/.yarnrc.yml" 'npmAuthToken'
+lit "$HOME/.yarnrc.yml" 'npmAuthToken|npmAuthIdent'
 lit "$HOME/.pypirc" 'password'
 lit "$HOME/.cargo/credentials.toml" 'token'
 lit "$HOME/.cargo/credentials" 'token'
@@ -62,16 +62,17 @@ if usable "$d"; then
   fi
 fi
 
-# A global git config that stores passwords in plain text. /usr/bin/git without the Command Line Tools would open
+# A global git config that stores passwords in plain text, in any credential.helper or URL-scoped credential.<url>.helper
+# (included files too). Only "store" is reported, never the URL. /usr/bin/git without the Command Line Tools would open
 # their install dialog, so it isn't run.
 g="$(command -v git 2>/dev/null)"
 if [ -z "$g" ] || fortkeep_needs_clt "$g"; then
   note "git isn't usable here, so credential.helper wasn't looked at"
 else
-  helpers="$("$g" config --global --get-all credential.helper 2>/dev/null)"; rc=$?
+  helpers="$("$g" config --global --includes --get-regexp '^credential\..*helper$' 2>/dev/null)"; rc=$?
   if [ "$rc" -gt 1 ]; then skip "global git config"
-  elif printf '%s\n' "$helpers" | grep -Eq '^[[:space:]]*([^[:space:]]*/)?(git-credential-)?store([[:space:]]|$)'; then
-    add "global git config: credential.helper = store"
+  elif printf '%s\n' "$helpers" | sed 's/^[^[:space:]]*[[:space:]]*//' | grep -Eq '^[[:space:]]*([^[:space:]]*/)?(git-credential-)?store([[:space:]]|$)'; then
+    add "global git config: credential helper store"
   fi
 fi
 

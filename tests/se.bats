@@ -307,6 +307,11 @@ sock() { /usr/bin/python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).b
   [[ "$(field note)" == *"~/.npmrc: _auth;"* ]]; [[ "$(field note)" == *"~/.npmrc: _password"* ]]; [[ "$(field note)" == *"~/.yarnrc.yml: npmAuthToken"* ]]
   [[ "$output" != *s3cretvalue* ]]
 }
+@test "BL-SE-09 npmAuthIdent in .yarnrc.yml → FAIL, an env reference → PASS" {
+  printf 'npmAuthIdent: "${NPM_IDENT}"\n' > "$HOME/.yarnrc.yml"; chk BL-SE-09; [ "$(field status)" = PASS ]
+  printf 'npmAuthIdent: "user:s3cretvalue"\n' > "$HOME/.yarnrc.yml"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.yarnrc.yml: npmAuthIdent"* ]]; [[ "$output" != *s3cretvalue* ]]
+}
 @test "BL-SE-09 stored git credentials → FAIL, an empty file → PASS; the XDG folder counts" {
   : > "$HOME/.git-credentials"; chk BL-SE-09; [ "$(field status)" = PASS ]
   printf 'https://user:s3cretvalue@example.com\n' > "$HOME/.git-credentials"
@@ -317,7 +322,15 @@ sock() { /usr/bin/python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).b
 @test "BL-SE-09 credential.helper store (also with options) → FAIL; osxkeychain → PASS" {
   git config --file "$HOME/.gitconfig" credential.helper osxkeychain; chk BL-SE-09; [ "$(field status)" = PASS ]
   git config --file "$HOME/.gitconfig" --add credential.helper 'store --file /x/y'
-  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"credential.helper = store"* ]]
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"credential helper store"* ]]
+}
+@test "BL-SE-09 a URL-scoped store helper and one from an included file → FAIL, never naming the URL" {
+  git config --file "$HOME/.gitconfig" credential.helper osxkeychain
+  git config --file "$HOME/.gitconfig" credential.https://git.example.test.helper store
+  chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"credential helper store"* ]]; [[ "$output" != *example.test* ]]
+  git config --file "$HOME/.gitconfig" --unset credential.https://git.example.test.helper
+  git config --file "$HOME/.gitconfig-extra" credential.helper store; git config --file "$HOME/.gitconfig" include.path "$HOME/.gitconfig-extra"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]
 }
 @test "BL-SE-09 without the Command Line Tools git isn't run: PASS with a note" {
   stub xcode-select 'exit 2'; stub git 'echo ran > "$BATS_TEST_TMPDIR/git-ran"'
