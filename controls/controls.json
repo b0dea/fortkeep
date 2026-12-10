@@ -146,6 +146,19 @@
     "teach": "teach/BL-OS-09.md"
   },
   {
+    "id": "BL-OS-10",
+    "title": "The terminal that runs your agents has no Full Disk Access",
+    "layer": "baseline",
+    "level": "SHOULD",
+    "source": "§1",
+    "check": "checks/macos/BL-OS-10.sh",
+    "fix": null,
+    "fix_needs_admin": false,
+    "risk": "low",
+    "alternatives": [],
+    "teach": "teach/BL-OS-10.md"
+  },
+  {
     "id": "BL-RC-01",
     "title": "VS Code and Cursor automatic tasks off",
     "layer": "baseline",

@@ -133,3 +133,41 @@ touch_id_mac() {  # an administrator on a Mac with a Touch ID sensor, unless GRO
   stub defaults 'echo "Could not read domain" >&2; exit 1'
   chk BL-OS-06; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"could not read"* ]]
 }
+
+fda_head() {  # $1 = "open" (readable) or "denied"; the check's one-byte read of a protected file
+  case "$1" in
+    open) stub head 'exit 0' ;;
+    denied) stub head 'echo "head: $2: Operation not permitted" >&2; exit 1' ;;
+    missing) stub head 'echo "head: $2: No such file or directory" >&2; exit 1' ;;
+    killed) stub head 'kill -KILL $$' ;;
+  esac
+}
+fda_term() { fake_ps; cp "$BATS_TEST_TMPDIR/bin/fakeps" "$BATS_TEST_TMPDIR/bin/ps"; }
+
+@test "BL-OS-10 protected file readable → FAIL naming the terminal app, not its path" {
+  fda_head open; fda_term; export FAKE_TERM="/Applications/Ghostty.app/Contents/MacOS/ghostty"
+  chk BL-OS-10; [ "$(field status)" = FAIL ]
+  [[ "$(field evidence)" == "Ghostty has Full Disk Access" ]]
+}
+@test "BL-OS-10 operation not permitted → PASS" {
+  fda_head denied; fda_term
+  chk BL-OS-10; [ "$(field status)" = PASS ]
+}
+@test "BL-OS-10 first file missing → the next one decides" {
+  stub head 'case "$2" in *Application\ Support/com.apple.TCC*) echo "head: $2: No such file or directory" >&2; exit 1 ;; *) echo "head: $2: Operation not permitted" >&2; exit 1 ;; esac'
+  fda_term
+  chk BL-OS-10; [ "$(field status)" = PASS ]
+}
+@test "BL-OS-10 no protected file can be found → ERROR" {
+  fda_head missing; fda_term
+  chk BL-OS-10; [ "$(field status)" = ERROR ]
+}
+@test "BL-OS-10 read killed from outside → ERROR, never PASS" {
+  fda_head killed; fda_term
+  chk BL-OS-10; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"signal KILL"* ]]
+}
+@test "BL-OS-10 weekly run → NA without reading anything" {
+  stub head 'echo called > "$BATS_TEST_TMPDIR/head-called"; exit 0'
+  FORTKEEP_WEEKLY_RUN=1 chk BL-OS-10; [ "$(field status)" = NA ]
+  [ ! -e "$BATS_TEST_TMPDIR/head-called" ]
+}

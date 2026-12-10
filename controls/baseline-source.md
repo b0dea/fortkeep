@@ -31,6 +31,7 @@ a repo, installs or runs something it should not. Everything below is layered ag
 | Screen lock immediately, Touch ID for sudo | Lock Screen / `/etc/pam.d/sudo_local` | |
 | Browser password manager off, a password manager on (1Password, Bitwarden or Apple Passwords) | each browser | Stealers read browser stores from disk; they cannot read a locked vault |
 | Remote-access tools you don't actively use (TeamViewer, AnyDesk, RustDesk) uninstalled with the vendor uninstaller | Terminal | They leave authorization plugins and privileged helpers behind — root-level persistence you'll see in every KnockKnock run |
+| (SHOULD) Full Disk Access off for the terminal and apps that run your agents; grant it only to a dedicated app such as KnockKnock | Privacy & Security → Full Disk Access | Agents and install scripts inherit it, and AmnesiaStealer's snapshot read of Safari data and the TCC database works only with it ([Jamf](https://www.jamf.com/blog/amnesia-stealer-macos-infostealer-clickfix/)) |
 
 Check them in one go: `csrutil status`, `fdesetup isactive`, `spctl --status`,
 `/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate --getstealthmode`.
