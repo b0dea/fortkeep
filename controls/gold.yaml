@@ -106,3 +106,15 @@
   teach: teach/GD-RT-03.md
   timeout: 60
   urgent: true
+- id: GD-RT-04
+  title: Wallet apps keep their maker's signature
+  layer: gold
+  level: SHOULD
+  check: checks/macos/GD-RT-04.sh
+  fix: null
+  fix_needs_admin: false
+  risk: low
+  alternatives: []
+  teach: teach/GD-RT-04.md
+  timeout: 120
+  urgent: true

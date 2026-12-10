@@ -17,6 +17,9 @@ What changed in each release, for someone deciding whether to update. Each
   (GlassWorm), hidden text in agent instruction files such as `CLAUDE.md` and `SKILL.md`, the Shai-Hulud and
   Bitwarden CLI worm files, Xcode build phases that download and run code (XCSSET), and the SANDWORM_MODE, GlassWorm
   and malicious Rust packages in lockfiles.
+- **New check: wallet apps keep their maker's signature (GD-RT-04).** Ledger Live, Trezor Suite, Exodus and
+  Atomic Wallet must still pass Apple's strict signature check with a developer Team ID; stealers such as Odyssey
+  and DigitStealer replace or patch them to steal your seed phrase.
 
 ## 0.1.6
 
