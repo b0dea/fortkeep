@@ -182,7 +182,7 @@ bd MacSync "$HOME/Library/Logs/.sysnotif-agent.log"
 bd AMOS "$(fortkeep_path /Library/LaunchDaemons/com.finder.helper.plist)"
 # The fake job-interview, fake-meeting and fake-AI-tool families. Their LaunchAgents and LaunchDaemons are in section 6.
 v="$(fortkeep_path /var/tmp)"; L="$(fortkeep_path /Library)"; S="$HOME/Library/Application Support"
-bd InvisibleFerret "$HOME/.n3" "$HOME/.npc" "$HOME/.myvars" "$v/nvidia.pkg" "$v/downx64.sh" "$v/x64nvidia"
+bd InvisibleFerret "$HOME/.n3" "$HOME/.npc" "$v/nvidia.pkg" "$v/downx64.sh" "$v/x64nvidia"
 bd "fake camera-fix" "$v/VCam" "$v/VCam.zip" "$v/coremedia.sh" "$v/WebCam" "$v/CDrivers" "$v/CDrivers.zip" "$v/macpatch.sh" \
   "$v/versus.pkg" "$v/versus.app" "$v/InstallerAlert.app" "$v/logd"
 bd OtterCookie "$HOME/.task/tokenlinux.sh"
@@ -206,7 +206,7 @@ done
 # npm worms and the 2025–2026 Mac stealers and backdoors.
 T="$(fortkeep_path /tmp)"; A="$(fortkeep_path /Applications)"
 bd Shai-Hulud "$HOME/.truffler-cache"
-[ -f "$HOME/.dev-env/config.sh" ] && [ -f "$HOME/.dev-env/run.sh" ] && pub "$HOME/.dev-env" \
+[ -f "$HOME/.dev-env/config.sh" ] && [ -f "$HOME/.dev-env/run.sh" ] && [ -f "$HOME/.dev-env/bin/Runner.Listener" ] && pub "$HOME/.dev-env" \
   && hit "$(fortkeep_tilde "$HOME/.dev-env") holds a GitHub Actions runner, as the Shai-Hulud worm installs"
 bd GlassWorm "$T/ijewf"
 bd AMOS "$S/.com.apple.accountsd" "$S/.com.apple.metadata.mds"
@@ -230,6 +230,7 @@ bd "malicious Rust crate" "$HOME/.cargo/registry/src/"*/evm-units-* "$HOME/.carg
   "$HOME/.cargo/registry/src/"*/faster_log-* "$HOME/.cargo/registry/src/"*/async_println-*
 # Names common enough to be someone's own: only noted, or a hit only with what the malware writes in them.
 there "$HOME/.dev-utils" && seen "$(fortkeep_tilde "$HOME/.dev-utils") exists, a folder name the SANDWORM_MODE worm uses"
+there "$HOME/.myvars" && seen "$(fortkeep_tilde "$HOME/.myvars") exists, where InvisibleFerret keeps your sudo password"
 there "$HOME/.passphrase" && seen "$(fortkeep_tilde "$HOME/.passphrase") exists, where Phexia keeps your login password"
 y="$HOME/Library/Application Support/System"
 for f in .repair-run .sysnotif-backup.tgz .githooks Finder.app; do
@@ -324,7 +325,7 @@ for f in .zshrc .zshenv .zprofile .zlogin .bashrc .bash_profile .profile .npmrc 
   { pub "$f" && [ -f "$f" ]; } || continue
   while IFS=: read -r n _; do hit "$(fortkeep_tilde "$f") line $n starts the Miasma worm's auto-update block"; done < <(grep -nF -e "$miasma" "$f" 2>/dev/null)
   while IFS=: read -r n _; do hit "$(fortkeep_tilde "$f") line $n runs MacSync's .repair-run script"; done < <(grep -nF -e .repair-run "$f" 2>/dev/null)
-  while IFS=: read -r n _; do hit "$(fortkeep_tilde "$f") line $n shuts the Mac down, as the s1ngularity worm adds"; done < <(grep -nF -e 'sudo shutdown -h 0' "$f" 2>/dev/null)
+  while IFS=: read -r n _; do hit "$(fortkeep_tilde "$f") line $n shuts the Mac down, as the s1ngularity worm adds"; done < <(grep -nxE '[[:space:]]*sudo shutdown -h 0[[:space:]]*' "$f" 2>/dev/null)
   lines="$(grep -nE "$fetch_run|$decode_run|$inline" "$f" 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*#')"
   while IFS= read -r n; do
     [ -n "$n" ] && hit "$(fortkeep_tilde "$f") line $n runs downloaded or decoded code at start-up"

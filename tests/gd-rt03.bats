@@ -311,12 +311,14 @@ EOS"
   touch "$HOME/Library/Caches/com.apple.finder/Cache.db" "$HOME/.dev-env/run.sh" "$HOME/.cache/sys_auth"
   chk; [ "$(field status)" = PASS ]; [ -z "$(field note)" ]
   touch "$HOME/.dev-env/config.sh"
+  chk; [ "$(field status)" = PASS ]
+  mkdir -p "$HOME/.dev-env/bin"; touch "$HOME/.dev-env/bin/Runner.Listener"
   chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.dev-env holds a GitHub Actions runner"* ]]
 }
-@test "GD-RT-03 ~/.dev-utils and ~/.passphrase alone are only noted" {
-  mkdir -p "$HOME/.dev-utils"; : > "$HOME/.passphrase"
+@test "GD-RT-03 ~/.dev-utils, ~/.myvars and ~/.passphrase alone are only noted" {
+  mkdir -p "$HOME/.dev-utils"; : > "$HOME/.passphrase"; : > "$HOME/.myvars"
   chk; [ "$(field status)" = PASS ]
-  [ "$(field note)" = "~/.dev-utils exists, a folder name the SANDWORM_MODE worm uses; ~/.passphrase exists, where Phexia keeps your login password" ]
+  [ "$(field note)" = "~/.dev-utils exists, a folder name the SANDWORM_MODE worm uses; ~/.myvars exists, where InvisibleFerret keeps your sudo password; ~/.passphrase exists, where Phexia keeps your login password" ]
 }
 @test "GD-RT-03 MacSync's and PamStealer's files in ~/Library/Application Support/System → FAIL; the folder alone is only noted" {
   y="$HOME/Library/Application Support/System"; mkdir -p "$y"; : > "$y/notes.txt"
@@ -324,11 +326,11 @@ EOS"
   : > "$y/.sysnotif-backup.tgz"
   chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/Library/Application Support/System holds .sysnotif-backup.tgz"* ]]
 }
-@test "GD-RT-03 s1ngularity's shutdown line in a start-up file → FAIL by line; an alias to shut down doesn't count" {
-  printf 'export A=1\nalias off="sudo shutdown -h now"\n' > "$HOME/.zshrc"
+@test "GD-RT-03 s1ngularity's shutdown line in a start-up file → FAIL by line; an alias or a comment holding it doesn't count" {
+  printf 'export A=1\nalias off="sudo shutdown -h 0"\n# sudo shutdown -h 0\n' > "$HOME/.zshrc"
   chk; [ "$(field status)" = PASS ]
   printf 'sudo shutdown -h 0\n' >> "$HOME/.zshrc"
-  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.zshrc line 3 shuts the Mac down"* ]]
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.zshrc line 4 shuts the Mac down"* ]]
 }
 @test "GD-RT-03 stealer launch items by label pattern → FAIL; Apple labels in any case are counted; near patterns aren't families" {
   A="$HOME/Library/LaunchAgents"; D="$FORTKEEP_SYSROOT/Library/LaunchDaemons"; mkdir -p "$A" "$D"
