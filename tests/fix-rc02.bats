@@ -117,7 +117,7 @@ D() { printf '%s\n' "$HOME/.local/bin/git-scan-new-files"; }
   git add . && git -c user.email=t@example.invalid -c user.name=t commit -qm x
   run /usr/bin/python3 "$REPO/fixes/files/git-scan-new-files" --sweep --budget 60 "$r"
   [ "$status" -eq 0 ]; [ "${lines[0]}" = "DONE	1	1" ]
-  printf 'export const p = "{}";%60s%s%400s\n' '' 'global.r = require("child_process");' '' > docs/demo-payloads.js
+  printf 'export const p = "{}";%60s%s%400s\n' '' 'eval(atob("eA=="))' '' > docs/demo-payloads.js
   git -c user.email=t@example.invalid -c user.name=t commit -qam y
   run /usr/bin/python3 "$REPO/fixes/files/git-scan-new-files" --sweep --budget 60 "$r"
   [[ "${lines[0]}" == "HIGH	$r	docs/demo-payloads.js:1	code hidden after a long run of spaces"* ]]
