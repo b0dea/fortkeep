@@ -36,8 +36,10 @@ metadata:
    | HIGH | take-home | `postcss.config.mjs` | Code hidden after a long run of spaces; it runs when the dev server starts. |
 
    "What it means" is one plain line: what that file does (a `package.json` lifecycle script runs on `npm install`;
-   `.vscode/tasks.json` can run when the folder is opened; a git hook runs on commit or checkout) and why the pattern
-   is a risk (code downloaded and run, code hidden after a long run of spaces, a known malware marker). A NOTE names
+   `.vscode/tasks.json` can run when the folder is opened; a git hook runs on commit or checkout; `CLAUDE.md`,
+   `AGENTS.md` or a `SKILL.md` is read by a coding agent as instructions; an Xcode build phase runs on every build) and
+   why the pattern is a risk (code downloaded and run, code hidden after a long run of spaces or in invisible
+   characters, text in an agent's instructions that the person can't see, a known malware marker or package). A NOTE names
    a large repo of which only the config, hook and agent files were read.
 6. **What to do**, from the verdict's row above. For a clean or look result, mention the safer habits for untrusted
    code (Safe Chain for installs, a VM or container for running it), then ask what next as one question:
