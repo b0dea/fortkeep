@@ -34,6 +34,10 @@ What changed in each release, for someone deciding whether to update. Each
   (every account), Claude Desktop, Cursor, Windsurf, Gemini, Kiro, Continue and Codex fail when they download or
   decode code and run it, or run it from a temp folder; an API base URL on a quick tunnel fails, other non-vendor
   endpoints are noted. Only file, server and setting names are shown.
+- **New check: installed agent skills and plugins (GD-AI-04).** Skills and installed plugins are read in full for
+  steps that download or decode code and run it (the ClawHavoc skills that installed a Mac stealer) and for
+  instructions hidden in invisible characters. A finding asks you to review that skill; it isn't treated as proof
+  the Mac is infected.
 
 ## 0.1.6
 
