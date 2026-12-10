@@ -3,6 +3,13 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.7
+
+- **The live-malware check knows the fake job-interview and fake-meeting families.** It now finds the files, start-up
+  items and servers of InvisibleFerret, the fake camera fix that fake interviewers ask for, OtterCookie's trojanized
+  apps, the backdoors installed after deepfake Zoom calls, fake Zoom and OneDrive installers, and the trojanized
+  Deep-Live-Cam face-swap app.
+
 ## 0.1.6
 
 - **The agent guard also protects a second Claude account's settings.** If you run another account with

@@ -239,3 +239,51 @@ EOS"
   echo 'console.log(1);' > "$M/main.js"; chmod 000 "$M/main.js"
   chk; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"/Visual Studio Code.app/Contents/Resources/app/out/main.js couldn't be read" ]]
 }
+@test "GD-RT-03 a connection to a fake job-interview, OtterCookie, fake meeting app or Sapphire Sleet C2 → FAIL naming it; a neighbour doesn't count" {
+  for c in "95.164.17.24 a known BeaverTail or InvisibleFerret C2 server" "216.74.123.191 a C2 server of the fake job-interview camera fix" \
+    "162.0.239.85 a known OtterCookie C2 server" "172.86.113.102 the Mach-O Man fake meeting app's C2 server" \
+    "83.136.208.48 a known Sapphire Sleet C2 server"; do
+    CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->%s:443' "${c%% *}")" chk
+    [ "$(field status)" = FAIL ]; [[ "$(field note)" == "a connection to ${c%% *}, ${c#* }"* ]]
+  done
+  CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->83.136.208.4:443')" chk; [ "$(field status)" = PASS ]
+}
+@test "GD-RT-03 files of the fake interview, fake meeting and fake AI tool families → FAIL by family; near names don't count" {
+  V="$FORTKEEP_SYSROOT/var/tmp"; mkdir -p "$V"
+  for f in "InvisibleFerret $HOME/.npc" "fake camera-fix $V/VCam/" "fake camera-fix $V/logd" "OtterCookie $HOME/.task/tokenlinux.sh" \
+    "Sapphire Sleet $HOME/Library/Identification/.verify" "UNC1069 $FORTKEEP_SYSROOT/Library/Fonts/com.apple.logd" \
+    "BlueNoroff $FORTKEEP_SYSROOT/Library/WebServer/bin/remoted" \
+    "trojanized Deep-Live-Cam $HOME/Library/Application Support/HowToFind/sys.py" \
+    "fake meeting app $HOME/.local/share/cloudsync/.config/logs/sync.err" "fake camera-fix $FORTKEEP_SYSROOT/Applications/DriverPackX.app/" \
+    "fake meeting app $HOME/Applications/Zoom.app/Contents/MacOS/app_installer"; do
+    p="/${f#*/}"; fam="${f%% /*}"; mkdir -p "${p%/*}"; [ "${p%/}" != "$p" ] || touch "$p"; p="${p%/}"
+    chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"$(echo "$p" | sed "s|^$HOME|~|") exists (a known $fam file)"* ]]; rm -rf "$p"
+  done
+  mkdir -p "$HOME/.task" "$V/VCam2" "$FORTKEEP_SYSROOT/Library/WebServer/bin" "$HOME/Applications/zoom.us.app/Contents/MacOS"
+  touch "$HOME/.task/pending.data" "$FORTKEEP_SYSROOT/Library/WebServer/bin/httpd" "$HOME/Applications/zoom.us.app/Contents/MacOS/zoom.us"
+  chk; [ "$(field status)" = PASS ]; [ -z "$(field note)" ]
+}
+@test "GD-RT-03 an app whose program is a hidden .macos file → FAIL; an ordinary app doesn't count" {
+  A="$FORTKEEP_SYSROOT/Applications"; mkdir -p "$A/Mp3tag.app/Contents/MacOS"; touch "$A/Mp3tag.app/Contents/MacOS/Mp3tag"
+  chk; [ "$(field status)" = PASS ]
+  touch "$A/Mp3tag.app/Contents/MacOS/.macos"
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"/Applications/Mp3tag.app runs a hidden .macos program"* ]]
+}
+@test "GD-RT-03 a LaunchAgent or LaunchDaemon of these families, by label or file name → FAIL; real Zoom's us.zoom.* doesn't count" {
+  A="$HOME/Library/LaunchAgents"; D="$FORTKEEP_SYSROOT/Library/LaunchDaemons"; mkdir -p "$A" "$D"
+  agent() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>%s</string><key>ProgramArguments</key><array><string>/usr/bin/true</string></array></dict></plist>\n' "$2" > "$1"; }
+  agent "$D/us.zoom.ZoomDaemon.plist" us.zoom.ZoomDaemon; agent "$A/us.zoom.updater.plist" us.zoom.updater
+  chk; [ "$(field status)" = PASS ]; [ -z "$(field note)" ]
+  agent "$A/helper.plist" com.zoom
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/Library/LaunchAgents/helper.plist is a fake meeting app's LaunchAgent"* ]]; rm "$A/helper.plist"
+  agent "$A/com.user.syshelper.plist" anything.else
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/Library/LaunchAgents/com.user.syshelper.plist is the trojanized Deep-Live-Cam's LaunchAgent"* ]]
+  rm "$A/com.user.syshelper.plist"; agent "$D/x.plist" com.apple.system.updater
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"/Library/LaunchDaemons/x.plist is UNC1069's LaunchDaemon"* ]]
+}
+@test "GD-RT-03 Mach-O Man's ~/.local/bin/OneDrive → FAIL; a tool called onedrive there doesn't count" {
+  mkdir -p "$HOME/.local/bin"; touch "$HOME/.local/bin/onedrive"
+  chk; [ "$(field status)" = PASS ]
+  mv "$HOME/.local/bin/onedrive" "$HOME/.local/bin/OneDrive"
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.local/bin/OneDrive exists (a known fake meeting app file)"* ]]
+}

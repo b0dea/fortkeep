@@ -1,7 +1,7 @@
 #!/bin/bash
 . "$(dirname "$0")/../lib/common.sh"
 ID=GD-RT-03
-# Sources, by numbered section below (checked 2026-11-19; entries marked * checked 2026-11-20):
+# Sources, by numbered section below (checked 2026-11-19; entries marked * checked 2026-11-20, † 2026-12-10):
 #   1 the no-terminal REPL loader — https://www.sonatype.com/blog/polinrider-loader-reappears-in-hijacked-npm-packages,
 #     https://www.ox.security/blog/polinrider-returns-hijacked-npm-packages-use-ethereum-blockchain-to-conceal-malware-infrastructure/;
 #     inline code in a long-running process — https://attack.mitre.org/techniques/T1059/;
@@ -32,6 +32,26 @@ ID=GD-RT-03
 #     global git hooks — https://securelist.com/macsync-new-version/121383/
 #   6 scheduled jobs — https://attack.mitre.org/techniques/T1053/003/, https://attack.mitre.org/techniques/T1543/001/;
 #     * GhostAction's cron line — https://blog.gitguardian.com/ghostaction-x-polinrider/
+#   2, 3, 6 † the fake job-interview, fake-meeting and fake-AI-tool families: BeaverTail and InvisibleFerret —
+#     https://www.eset.com/blog/en/research/deceptivedevelopment-targets-freelance-developers,
+#     https://www.group-ib.com/blog/apt-lazarus-python-scripts/,
+#     https://socket.dev/blog/north-korean-apt-lazarus-targets-developers-with-malicious-npm-package,
+#     https://gitlab-com.gitlab.io/gl-security/security-tech-notes/threat-intelligence-tech-notes/north-korean-malware-sept-2025/,
+#     https://intel.breakglass.tech/post/invisibleferret-contagious-interview-dprk-lazarus-kimsuky-crossover;
+#     the fake camera fix (GolangGhost, PylangGhost, FlexibleFerret) — https://dmpdump.github.io/posts/NorthKorea_Backdoor_Stealer,
+#     https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus, https://moonlock.com/realtek-macos-malware,
+#     https://www.sentinelone.com/blog/macos-flexibleferret-further-variants-of-dprk-malware-family-unearthed/,
+#     https://www.jamf.com/blog/flexibleferret-malware-continues-to-adapt/, https://blog.talosintelligence.com/python-version-of-golangghost-rat/;
+#     OtterCookie — https://www.jamf.com/blog/contagious-interview-trojanized-macos-installers/,
+#     https://any.run/cybersecurity-blog/ottercookie-malware-analysis/,
+#     https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography;
+#     Sapphire Sleet's fake Zoom/Teams update — https://www.microsoft.com/en-us/security/blog/?p=146554;
+#     UNC1069's deepfake Zoom call — https://cloud.google.com/blog/topics/threat-intelligence/unc1069-targets-cryptocurrency-ai-social-engineering;
+#     BlueNoroff's deepfake Zoom call — https://www.huntress.com/blog/inside-bluenoroff-web3-intrusion-analysis;
+#     the trojanized Deep-Live-Cam face-swap app — https://safedep.io/deep-live-cam-supply-chain-attack/;
+#     fake meeting apps — https://any.run/cybersecurity-blog/lazarus-macos-malware-mach-o-man/,
+#     https://www.jamf.com/blog/fake-zoom-installer-delivers-overlord-rat-macos/,
+#     https://www.jamf.com/blog/cloudsyncd-macos-backdoor-fake-zoom-installer/
 #   7 * editor and app start-up files patched by PolinRider's second stage, its tags and its tab-padded payload —
 #     https://blog.greenflagged.dev/posts/2026-11-03-adminide-stack-eth-dead-drop/, https://blog.gitguardian.com/ghostaction-x-polinrider/
 # The PolinRider / BeaverTail pack's C2 addresses (the Nov 2026 hijacked-npm loader's and the accurasofthire loader's
@@ -109,6 +129,14 @@ for ip in $(lsof -nP -iTCP -sTCP:ESTABLISHED -Fn 2>/dev/null | awk -F'->' '/^n/ 
   case "$ip" in
     193.32.204.199) hit "a connection to $ip, GhostAction's C2 server" ;;
     85.137.53.71) hit "a connection to $ip, the Miasma worm's C2 server" ;;
+    95.164.17.24|185.235.241.208|147.124.214.129|147.124.214.237|23.106.253.194|67.203.7.171|45.61.131.218|135.125.248.56|\
+    91.92.120.132|172.86.93.139) hit "a connection to $ip, a known BeaverTail or InvisibleFerret C2 server" ;;
+    216.74.123.191|38.134.148.218|154.62.226.22|72.5.42.93|158.62.198.177|31.57.243.29|31.57.243.190|154.58.204.15|\
+    212.81.47.217|95.169.180.140) hit "a connection to $ip, a C2 server of the fake job-interview camera fix" ;;
+    144.172.101.45|162.0.239.85|147.124.202.205|195.26.248.212|188.40.64.61) hit "a connection to $ip, a known OtterCookie C2 server" ;;
+    172.86.113.102|144.172.114.220) hit "a connection to $ip, the Mach-O Man fake meeting app's C2 server" ;;
+    188.227.196.252|188.227.197.136|83.136.210.180|83.136.208.246|83.136.209.22|83.136.208.48|104.145.210.107)
+      hit "a connection to $ip, a known Sapphire Sleet C2 server" ;;
   esac
 done
 
@@ -124,6 +152,29 @@ bd ChainDrop "$HOME/Library/LaunchAgents/com.user.gh-token-monitor.plist" "$HOME
 bd Miasma "$HOME/Library/Application Support/NodeJS/sync.js" "$HOME/.config/.miasma" "$HOME/Library/Application Support/com.apple.spotlight/index-v2.cache"
 bd MacSync "$HOME/Library/Logs/.sysnotif-agent.log"
 bd AMOS "$(fortkeep_path /Library/LaunchDaemons/com.finder.helper.plist)"
+# The fake job-interview, fake-meeting and fake-AI-tool families. Their LaunchAgents and LaunchDaemons are in section 6.
+v="$(fortkeep_path /var/tmp)"; L="$(fortkeep_path /Library)"; S="$HOME/Library/Application Support"
+bd InvisibleFerret "$HOME/.n3" "$HOME/.npc" "$HOME/.myvars" "$v/nvidia.pkg" "$v/downx64.sh" "$v/x64nvidia"
+bd "fake camera-fix" "$v/VCam" "$v/VCam.zip" "$v/coremedia.sh" "$v/WebCam" "$v/CDrivers" "$v/CDrivers.zip" "$v/macpatch.sh" \
+  "$v/versus.pkg" "$v/versus.app" "$v/InstallerAlert.app" "$v/logd"
+bd OtterCookie "$HOME/.task/tokenlinux.sh"
+bd "Sapphire Sleet" "$HOME/com.apple.cli" "$HOME/com.microsoft.helper" "$HOME/.google.doc" "$HOME/.com.apple.helpers" \
+  "$HOME/Library/Services/services" "$S/iCloud/icloudz" "$HOME/Library/Google/com.google.chromes.updaters" \
+  "$HOME/Library/Identification/.verify" "$(fortkeep_path /private/tmp/SystemUpdate/systemupdate.app)" \
+  "$(fortkeep_path /private/tmp/SoftwareUpdate/softwareupdate.app)"
+bd UNC1069 "$L/OSRecovery/SystemUpdater" "$L/OSRecovery/com.apple.os.config" "$L/Caches/com.apple.mond" "$L/Fonts/com.apple.logd" \
+  "$L/Fonts/.analyzed" "$S/com.apple.os.receipts"
+bd BlueNoroff "$L/Application Support/Frameworks/Telegram 2" "$L/WebServer/bin/remoted" "$L/Google/Cache/.cfg"
+bd "trojanized Deep-Live-Cam" "$S/HowToFind/sys.py"
+# The Mac's disk ignores case, so only the exact name counts: a tool called onedrive there is someone's own.
+for x in "$HOME/.local/bin"/*; do [ "${x##*/}" != OneDrive ] || bd "fake meeting app" "$x"; done
+bd "fake meeting app" "$S/Overlord/com.zoom" "$HOME/.local/share/cloudsync/.config/logs/sync.err"
+for a in "$(fortkeep_path /Applications)" "$HOME/Applications" "$v"; do
+  bd "fake camera-fix" "$a/ChromeUpdateAlert.app" "$a/DriverPackX.app" "$a/DriverMinUpdate.app" "$a/MediaPatcher.app"
+  bd "fake meeting app" "$a/Zoom.app/Contents/MacOS/app_installer"
+  # OtterCookie's trojanized copies of real apps hide their program as .macos; no real app names it so.
+  for x in "$a"/*.app/Contents/MacOS/.macos; do there "$x" && hit "$(fortkeep_tilde "${x%/Contents/*}") runs a hidden .macos program, as OtterCookie's trojanized apps do"; done
+done
 # Names common enough to be someone's own: only noted, or a hit only with what the malware writes in them.
 there "$HOME/Library/Application Support/System" && seen "$(fortkeep_tilde "$HOME/Library/Application Support/System") exists: macOS makes no such folder, MacSync does"
 there "$HOME/.mainhelper" && seen "$(fortkeep_tilde "$HOME/.mainhelper") exists, a file name the AMOS backdoor uses"
@@ -254,6 +305,18 @@ if ct="$(crontab -l 2>/dev/null)"; then
     case "$fl" in *" $n "*) ;; *) hit "your crontab line $n runs inline code or a staged loader" ;; esac
   done
 fi
+lfam() {  # NAME — the family whose LaunchAgent or LaunchDaemon has this label or file name. Real Zoom's are us.zoom.*.
+  case "$1" in
+    com.apple.finder.agent) echo MacSync ;;
+    com.avatar.update.wake) echo InvisibleFerret ;;
+    com.vcam|com.drive|com.driver9990as7tpatch) echo "the fake camera fix" ;;
+    com.zoom|com.onedrive.launcher) echo "a fake meeting app" ;;
+    com.apple.identification|com.google.webkit.service) echo "Sapphire Sleet" ;;
+    com.apple.system.updater) echo UNC1069 ;;
+    com.telegram2.update.agent) echo BlueNoroff ;;
+    com.user.syshelper) echo "the trojanized Deep-Live-Cam" ;;
+  esac
+}
 apple=0
 for d in "$HOME/Library/LaunchAgents" "$(fortkeep_path /Library/LaunchAgents)" "$(fortkeep_path /Library/LaunchDaemons)"; do
   pub "$d" || continue
@@ -261,9 +324,10 @@ for d in "$HOME/Library/LaunchAgents" "$(fortkeep_path /Library/LaunchAgents)" "
     [ -f "$p" ] || continue
     c="$(plutil -extract Program raw -o - "$p" 2>/dev/null) $(plutil -extract ProgramArguments json -o - "$p" 2>/dev/null | jq -r 'join(" ")' 2>/dev/null)"
     [ -z "$(printf '%s\n' "$c" | tr '\n' ' ' | sus)" ] || hit "$(fortkeep_tilde "$p") runs inline code or a staged loader"
-    l="$(plutil -extract Label raw -o - "$p" 2>/dev/null)"
+    l="$(plutil -extract Label raw -o - "$p" 2>/dev/null)"; b="${p##*/}"
+    f="$(lfam "$l")"; [ -n "$f" ] || f="$(lfam "${b%.plist}")"
+    if [ -n "$f" ]; then k="${d##*/}"; hit "$(fortkeep_tilde "$p") is $f's ${k%s}"; continue; fi
     case "$l" in
-      com.apple.finder.agent) hit "$(fortkeep_tilde "$p") is MacSync's LaunchAgent, labelled com.apple.finder.agent" ;;
       # Old iCloud/MobileMe and Contacts sync agents that macOS itself left here; their names can hold an Apple ID.
       com.apple.CSConfigDotMacCert-*|com.apple.AddressBook.ScheduledSync.*) ;;
       # Malware borrows Apple's prefix to blend in. Counted, not named: a file name here can identify the person.
