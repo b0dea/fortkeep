@@ -30,6 +30,10 @@ What changed in each release, for someone deciding whether to update. Each
 - **New check: the app running your agents has no Full Disk Access (BL-OS-10).** Agents, install scripts and
   MCP servers inherit the terminal's access, and stealers such as AmnesiaStealer need it to read your private data.
   The check reads one byte of protected files and names the app; the weekly run skips it.
+- **New check: your agents' own configs run no hidden code (GD-AI-03).** MCP servers and hooks in Claude Code
+  (every account), Claude Desktop, Cursor, Windsurf, Gemini, Kiro, Continue and Codex fail when they download or
+  decode code and run it, or run it from a temp folder; an API base URL on a quick tunnel fails, other non-vendor
+  endpoints are noted. Only file, server and setting names are shown.
 
 ## 0.1.6
 
