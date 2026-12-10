@@ -28,6 +28,8 @@ numbered steps, no tables.
    4. Get help: on a work Mac, your IT or security team.
    5. Don't wipe or reinstall it yet.
    6. Report it.
+   If the finding is a wallet app that no longer matches its maker's signature (GD-RT-04), add to step 3: move the
+   funds now, from a clean device, to a new wallet whose recovery phrase was never typed on this Mac.
    Then: the full page is the file `docs/if-red.md` in the fortkeep folder, and it opens without the internet.
 3. **Then step 1, on its own:** ask them to turn off Wi-Fi and unplug any network cable now.
 
