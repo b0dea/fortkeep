@@ -20,6 +20,9 @@ What changed in each release, for someone deciding whether to update. Each
 - **New check: wallet apps keep their maker's signature (GD-RT-04).** Ledger Live, Trezor Suite, Exodus and
   Atomic Wallet must still pass Apple's strict signature check with a developer Team ID; stealers such as Odyssey
   and DigitStealer replace or patch them to steal your seed phrase.
+- **No more matching against lists of attacker server addresses.** Those addresses get reassigned, so an old list
+  starts failing innocent Macs. The live-malware check now looks only for what malware does and the files it
+  leaves, which stay right without updates.
 
 ## 0.1.6
 
