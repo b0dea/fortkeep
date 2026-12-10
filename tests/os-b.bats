@@ -153,10 +153,26 @@ fda_term() { fake_ps; cp "$BATS_TEST_TMPDIR/bin/fakeps" "$BATS_TEST_TMPDIR/bin/p
   fda_head denied; fda_term
   chk BL-OS-10; [ "$(field status)" = PASS ]
 }
-@test "BL-OS-10 first file missing → the next one decides" {
-  stub head 'case "$2" in *Application\ Support/com.apple.TCC*) echo "head: $2: No such file or directory" >&2; exit 1 ;; *) echo "head: $2: Operation not permitted" >&2; exit 1 ;; esac'
-  fda_term
-  chk BL-OS-10; [ "$(field status)" = PASS ]
+# Per-file answers: the user's TCC.db ($1), the system's ($2), Safari's bookmarks ($3); each missing, denied or open.
+fda_files() {
+  stub head 'case "$2" in
+    "$HOME/Library/Application Support/com.apple.TCC/"*) r='"$1"' ;;
+    "$FORTKEEP_SYSROOT"/*) r='"$2"' ;;
+    *) r='"$3"' ;;
+  esac
+  case "$r" in
+    open) exit 0 ;;
+    denied) echo "head: $2: Operation not permitted" >&2; exit 1 ;;
+    *) echo "head: $2: No such file or directory" >&2; exit 1 ;;
+  esac'
+}
+@test "BL-OS-10 first file missing, second readable → FAIL (the second decides)" {
+  fda_files missing open denied; fda_term
+  chk BL-OS-10; [ "$(field status)" = FAIL ]
+}
+@test "BL-OS-10 first two files missing, third readable → FAIL (the third decides)" {
+  fda_files missing missing open; fda_term
+  chk BL-OS-10; [ "$(field status)" = FAIL ]
 }
 @test "BL-OS-10 no protected file can be found → ERROR" {
   fda_head missing; fda_term
