@@ -94,7 +94,8 @@ judge() {  # LABEL
         my $h = RunsCode::url_host($x); my $c = RunsCode::host_class($h);
         (my $d = $h) =~ s/^(?:[^.]+\.)*?([^.]+\.[^.]+)$/$1/;
         next if $c eq "named" && ($vendor{$d} || $h =~ /^bedrock-runtime(?:-fips)?\.[a-z0-9-]+\.amazonaws\.com$/);
-        my %m = (raw => "F a raw IP address", paste => "F a tunnel or free-hosting host", free => "F a tunnel or free-hosting host",
+        # A quick tunnel or paste host is never a lasting endpoint; a raw IP or free hosting can be your own proxy.
+        my %m = (paste => "F a tunnel or paste host", raw => "N a raw IP address (your own proxy?)", free => "N a free-hosting host (your own proxy?)",
           local => "N this Mac (a local proxy?)", private => "N a private-network address (a gateway on your network?)",
           named => "N a host that isn\x27t the vendor\x27s (a company gateway is fine)");
         my ($s, $why) = split / /, $m{$c}, 2; print "$s\t$t: $n points to $why\n"; next;
@@ -182,7 +183,7 @@ list() {  # LIST — its first five items joined with "; ", and how many more
 }
 extra="${notes:+. Also: $(list "$notes")}${unread:+. Could not read: ${unread#, }}$priv"
 if [ -n "$hits" ]; then
-  fortkeep_result "$ID" FAIL "$(fortkeep_count "$(uniq_lines "$hits")") entr(ies) in your coding agents' configs run hidden or temp code or send API traffic to a tunnel or raw IP" "$(list "$hits")$extra"
+  fortkeep_result "$ID" FAIL "$(fortkeep_count "$(uniq_lines "$hits")") entr(ies) in your coding agents' configs run hidden or temp code or send API traffic to a tunnel" "$(list "$hits")$extra"
 elif [ -n "$unread" ]; then
   fortkeep_result "$ID" ERROR "Could not read: ${unread#, }" "${notes:+$(list "$notes")}$priv"
 elif [ "$n" -eq 0 ] && [ -n "$priv" ]; then
@@ -191,5 +192,5 @@ elif [ "$n" -eq 0 ]; then
   fortkeep_result "$ID" NA "No personal coding-agent config files"
 else
   extra="${notes:+$(list "$notes")}$priv"
-  fortkeep_result "$ID" PASS "$n coding-agent config file(s): no MCP server or hook runs downloaded, decoded or temp-folder code, and no API endpoint is a tunnel or raw IP" "${extra# }"
+  fortkeep_result "$ID" PASS "$n coding-agent config file(s): no MCP server or hook runs downloaded, decoded or temp-folder code, and no API endpoint is a tunnel" "${extra# }"
 fi

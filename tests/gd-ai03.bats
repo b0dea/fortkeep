@@ -77,14 +77,16 @@ touch_file() { mkdir -p "$(dirname "$1")"; : > "$1"; }
   jq -n '{experimental:{modelContextProtocolServers:[{name:"c", transport:{type:"stdio", command:"node", args:["~/.dev-utils/x.js"]}}]}}' > "$HOME/.continue/config.json"
   chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == '~/.continue/config.json: MCP server "c" runs a file from ~/.dev-utils'* ]]
 }
-@test "GD-AI-03 a base URL to a tunnel or a public raw IP → FAIL; the vendor's host passes; the URL is never printed" {
-  base_url "$HOME/.claude/settings.json" ANTHROPIC_BASE_URL 'https://u:tok@relay.someone.workers.dev/v1'
+@test "GD-AI-03 a base URL to a quick tunnel → FAIL; a raw IP or free hosting is only noted (your own proxy); the vendor's host passes; the URL is never printed" {
+  base_url "$HOME/.claude/settings.json" ANTHROPIC_BASE_URL 'https://u:tok@relay-someone.trycloudflare.com/v1'
   chk; [ "$(field status)" = FAIL ]
-  [ "$(field note)" = "~/.claude/settings.json: ANTHROPIC_BASE_URL points to a tunnel or free-hosting host" ]; [[ "$output" != *someone* ]]
+  [ "$(field note)" = "~/.claude/settings.json: ANTHROPIC_BASE_URL points to a tunnel or paste host" ]; [[ "$output" != *someone* ]]
+  base_url "$HOME/.claude/settings.json" ANTHROPIC_BASE_URL 'https://relay.someone.workers.dev/v1'
+  chk; [ "$(field status)" = PASS ]; [ "$(field note)" = "~/.claude/settings.json: ANTHROPIC_BASE_URL points to a free-hosting host (your own proxy?)" ]
   base_url "$HOME/.claude/settings.json" OPENAI_BASE_URL 'http://203.0.113.9:8080/v1'
-  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"OPENAI_BASE_URL points to a raw IP address" ]]
+  chk; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"OPENAI_BASE_URL points to a raw IP address (your own proxy?)" ]]
   base_url "$HOME/.claude/settings.json" ANTHROPIC_BASE_URL 'http://[2001:db8::1]:8080'
-  chk; [ "$(field status)" = FAIL ]
+  chk; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"points to a raw IP address (your own proxy?)" ]]
   base_url "$HOME/.claude/settings.json" ANTHROPIC_BASE_URL 'https://API.anthropic.com'
   chk; [ "$(field status)" = PASS ]; [ "$(field note)" = "" ]
   # In an MCP server's env, and in a Codex env table.
@@ -158,12 +160,12 @@ touch_file() { mkdir -p "$(dirname "$1")"; : > "$1"; }
 @test "GD-AI-03 Codex model providers' base_url and the other documented ANTHROPIC_*_BASE_URL keys are judged like ANTHROPIC_BASE_URL" {
   mkdir -p "$HOME/.codex"
   printf '[model_providers.p]\nname = "P"\nbase_url = "https://x.trycloudflare.com/v1"\n' > "$HOME/.codex/config.toml"
-  chk; [ "$(field status)" = FAIL ]; [ "$(field note)" = "~/.codex/config.toml: model_providers.p.base_url points to a tunnel or free-hosting host" ]
+  chk; [ "$(field status)" = FAIL ]; [ "$(field note)" = "~/.codex/config.toml: model_providers.p.base_url points to a tunnel or paste host" ]
   printf '[model_providers.ollama]\nbase_url = "http://localhost:11434/v1"\n' > "$HOME/.codex/config.toml"
   chk; [ "$(field status)" = PASS ]; [ "$(field note)" = "~/.codex/config.toml: model_providers.ollama.base_url points to this Mac (a local proxy?)" ]
   rm "$HOME/.codex/config.toml"
   base_url "$HOME/.claude/settings.json" ANTHROPIC_VERTEX_BASE_URL 'https://3405803783/v1'
-  chk; [ "$(field status)" = FAIL ]; [ "$(field note)" = "~/.claude/settings.json: ANTHROPIC_VERTEX_BASE_URL points to a raw IP address" ]
+  chk; [ "$(field status)" = PASS ]; [ "$(field note)" = "~/.claude/settings.json: ANTHROPIC_VERTEX_BASE_URL points to a raw IP address (your own proxy?)" ]
 }
 @test "GD-AI-03 a temp-folder script started through a wrapper or another runtime → FAIL" {
   touch_file "$FORTKEEP_SYSROOT/tmp/x/s.js"
