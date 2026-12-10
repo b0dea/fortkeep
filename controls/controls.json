@@ -885,8 +885,7 @@
     "risk": "low",
     "alternatives": [],
     "teach": "teach/GD-AI-04.md",
-    "timeout": 120,
-    "urgent": true
+    "timeout": 120
   },
   {
     "id": "OV-ME-01",

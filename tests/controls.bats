@@ -92,7 +92,7 @@ setup() {
 }
 
 @test "the live-malware controls are urgent and have no fix script" {
-  for id in GD-RT-03 GD-RT-04 GD-AI-01 GD-AI-04 GD-RC-01; do
+  for id in GD-RT-03 GD-RT-04 GD-AI-01 GD-RC-01; do
     jq -e --arg id "$id" '.[] | select(.id == $id) | .urgent == true and .fix == null' "$REPO/controls/controls.json"
   done
 }

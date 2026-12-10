@@ -34,7 +34,8 @@ looks at. In short:
   file, server and setting names.
   GD-AI-04 reads the markdown, script and hook or MCP config files of installed agent skills (`~/.agents/skills`, each
   Claude Code config folder's `skills`, `~/.codex/skills`, `~/.openclaw/skills`, `~/.cursor/skills`) and of Claude
-  Code's installed plugins (`plugins/cache`), reporting a file and line number, never the line.
+  Code's installed plugins (`plugins/cache`), and the first two bytes of every other file there to spot a script
+  (`#!`), reporting a file and line number, never the line.
 - **Full Disk Access (BL-OS-10):** the first byte of Safari's bookmarks and a listing of the `~/Library/Mail` and
   `~/Library/Messages` folders, only to learn whether the app running the check can open them. Nothing is kept or shown.
 - **Browsers:** each Chrome-family and Firefox profile's settings file, its extension list, and the number of
