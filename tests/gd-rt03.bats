@@ -11,14 +11,14 @@ setup() {
   *command*) echo "    1 /sbin/launchd"; [ -z "${ARGS:-}" ] || echo "$ARGS" ;;
   *ppid*) echo "    1     0"; [ -z "${PARENTS:-}" ] || echo "$PARENTS" ;;
 esac'
-  # lsof: $CWD for the working-folder query, $CONN for the connection list.
-  stub lsof 'case "$*" in *cwd*) printf "%s\n" "${CWD:-}" ;; *ESTABLISHED*) printf "%s\n" "${CONN:-}" ;; esac'
+  # lsof: $CWD for the working-folder query.
+  stub lsof 'case "$*" in *cwd*) printf "%s\n" "${CWD:-}" ;; esac'
 }
 # Never the real Mac: HOME, the system root and every temp folder are this test's, and ps, lsof and crontab are fakes.
 chk() { run env TMPDIR="$T" PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash "$REPO/checks/macos/GD-RT-03.sh"; }
 
 @test "GD-RT-03 a clean Mac → PASS with no note" {
-  chk; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "No live malware process, C2 connection or known backdoor file" ]
+  chk; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "No live malware process or known backdoor file" ]
   [ -z "$(field note)" ]
 }
 @test "GD-RT-03 a process list it can't read → ERROR, not PASS" {
@@ -48,11 +48,6 @@ chk() { run env TMPDIR="$T" PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin:/usr/sbin:
   [ "$(field status)" = FAIL ]; [[ "$(field note)" == "node (pid 88) runs from a temp folder"* ]]
   PROC='  99 ??  05:00 /usr/bin/python3' ARGS='  99 python3 serve.py' CWD="$(printf 'p99\nfcwd\nn%s/work' "$T")" chk
   [ "$(field status)" = FAIL ]; [[ "$(field note)" == "python3 (pid 99) works in a temp folder"* ]]
-}
-@test "GD-RT-03 an established connection to a C2 address → FAIL naming it; any other address doesn't count" {
-  CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->23.27.13.43:443')" chk
-  [ "$(field status)" = FAIL ]; [[ "$(field note)" == "a connection to 23.27.13.43, a known PolinRider C2 server"* ]]
-  CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->123.27.13.43:443')" chk; [ "$(field status)" = PASS ]
 }
 @test "GD-RT-03 the trojanized extension's files and SSH key → FAIL; a private ~/.ssh isn't read" {
   for f in Library/LaunchAgents/com.apple.sysmond.plist .config/.smt .config/.smtk; do
@@ -138,13 +133,6 @@ chk() { run env TMPDIR="$T" PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin:/usr/sbin:
   [ "$(field status)" = FAIL ]; [[ "$(field note)" == "ssh (pid 555) opens a reverse tunnel into this Mac's SSH"* ]]
   PROC='  556 ??  10:00 /opt/homebrew/bin/autossh' ARGS='  556 autossh -M 0 -N -R 8022:localhost:22 me@203.0.113.9' chk
   [ "$(field status)" = PASS ]
-}
-@test "GD-RT-03 a connection to the newer C2 addresses → FAIL naming the family; a neighbouring address doesn't count" {
-  for c in "103.179.142.155 a known PolinRider C2 server" "193.32.204.199 GhostAction's C2 server" "85.137.53.71 the Miasma worm's C2 server"; do
-    CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->%s:443' "${c%% *}")" chk
-    [ "$(field status)" = FAIL ]; [[ "$(field note)" == "a connection to ${c%% *}, ${c#* }"* ]]
-  done
-  CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->193.32.204.19:443')" chk; [ "$(field status)" = PASS ]
 }
 @test "GD-RT-03 ChainDrop's, Miasma's, MacSync's and AMOS's files → FAIL by family; a near name doesn't count" {
   for f in "ChainDrop Library/LaunchAgents/com.user.gh-token-monitor.plist" "ChainDrop .local/bin/gh-token-monitor.sh" \
@@ -239,15 +227,6 @@ EOS"
   echo 'console.log(1);' > "$M/main.js"; chmod 000 "$M/main.js"
   chk; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"/Visual Studio Code.app/Contents/Resources/app/out/main.js couldn't be read" ]]
 }
-@test "GD-RT-03 a connection to a fake job-interview, OtterCookie, fake meeting app or Sapphire Sleet C2 → FAIL naming it; a neighbour doesn't count" {
-  for c in "95.164.17.24 a known BeaverTail or InvisibleFerret C2 server" "216.74.123.191 a C2 server of the fake job-interview camera fix" \
-    "162.0.239.85 a known OtterCookie C2 server" "172.86.113.102 the Mach-O Man fake meeting app's C2 server" \
-    "83.136.208.48 a known Sapphire Sleet C2 server"; do
-    CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->%s:443' "${c%% *}")" chk
-    [ "$(field status)" = FAIL ]; [[ "$(field note)" == "a connection to ${c%% *}, ${c#* }"* ]]
-  done
-  CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->83.136.208.4:443')" chk; [ "$(field status)" = PASS ]
-}
 @test "GD-RT-03 files of the fake interview, fake meeting and fake AI tool families → FAIL by family; near names don't count" {
   V="$FORTKEEP_SYSROOT/var/tmp"; mkdir -p "$V"
   for f in "InvisibleFerret $HOME/.npc" "fake camera-fix $V/VCam/" "fake camera-fix $V/logd" "OtterCookie $HOME/.task/tokenlinux.sh" \
@@ -286,14 +265,6 @@ EOS"
   chk; [ "$(field status)" = PASS ]
   mv "$HOME/.local/bin/onedrive" "$HOME/.local/bin/OneDrive"
   chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.local/bin/OneDrive exists (a known fake meeting app file)"* ]]
-}
-@test "GD-RT-03 a connection to a newer Mac stealer's or npm worm's C2 → FAIL naming it; a neighbour doesn't count" {
-  for c in "94.154.172.43 the Bitwarden CLI worm's C2 server" "138.124.96.160 AmnesiaStealer's C2 server" \
-    "93.88.75.252 ChillyHell's C2 server" "91.92.242.30 the server behind the malicious agent skills"; do
-    CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->%s:443' "${c%% *}")" chk
-    [ "$(field status)" = FAIL ]; [[ "$(field note)" == "a connection to ${c%% *}, ${c#* }"* ]]
-  done
-  CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->62.60.226.5:443')" chk; [ "$(field status)" = PASS ]
 }
 @test "GD-RT-03 files of the 2025–2026 Mac stealers, backdoors and npm worms → FAIL by family; near names don't count" {
   R="$FORTKEEP_SYSROOT"

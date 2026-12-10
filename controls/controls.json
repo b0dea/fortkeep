@@ -809,7 +809,7 @@
   },
   {
     "id": "GD-RT-03",
-    "title": "No live malware process, C2 connection or known backdoor file",
+    "title": "No live malware process or known backdoor file",
     "layer": "gold",
     "level": "MUST",
     "check": "checks/macos/GD-RT-03.sh",

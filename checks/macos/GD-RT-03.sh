@@ -7,11 +7,7 @@ ID=GD-RT-03
 #     inline code in a long-running process — https://attack.mitre.org/techniques/T1059/;
 #     * a detached python reading its program from stdin — https://github.com/OpenSourceMalware/PolinRider/issues/12;
 #     * the reverse SSH tunnel to port 22 — https://cursor.com/blog/claude-code-extension-security-notice
-#   2 C2 addresses — the C2_IPS sources in fixes/files/git-scan-new-files's header; the trojanized extension's —
-#     https://cursor.com/blog/claude-code-extension-security-notice; * the accurasofthire loader's four —
-#     https://www.stepsecurity.io/blog/accurasofthire-fake-interview-developer-machines; * GhostAction's —
-#     https://blog.gitguardian.com/ghostaction-x-polinrider/; * Miasma's — https://research.jfrog.com/post/miasma-worm-returns-to-npm/
-#   3 the extension's backdoor files and key — https://cursor.com/blog/claude-code-extension-security-notice;
+#   2 the extension's backdoor files and key — https://cursor.com/blog/claude-code-extension-security-notice;
 #     the loader's home folders — https://opensourcemalware.com/blog/polinrider-malware-found-in-2025-npm-packages,
 #     https://github.com/Improwised/polinrider-scanner (the singular folder name, listed only there);
 #     * the loader's .npm-ws files — https://github.com/OpenSourceMalware/PolinRider/issues/12,
@@ -23,16 +19,16 @@ ID=GD-RT-03
 #     * AMOS's LaunchDaemon and ~/.agent loop — https://www.sophos.com/en-us/blog/why-amos-matters-the-macos-malware-stealing-data-at-scale,
 #     https://www.infostealers.com/article/atomic-macos-stealer-now-includes-a-backdoor-for-persistent-access/
 #     (~/.mainhelper is listed by Sophos alone, with no description: only noted)
-#   4 staging in temp folders — https://opensourcemalware.com/blog/polinrider-malware-found-in-2025-npm-packages,
+#   3 staging in temp folders — https://opensourcemalware.com/blog/polinrider-malware-found-in-2025-npm-packages,
 #     https://github.com/Improwised/polinrider-scanner (one of the staged Python packages, listed only there);
 #     * the extension's .stk_ file — https://cursor.com/blog/claude-code-extension-security-notice;
 #     * MacSync's .sys- payload — https://securelist.com/macsync-new-version/121383/
-#   5 start-up files — https://attack.mitre.org/techniques/T1546/004/; * Miasma's profile block —
+#   4 start-up files — https://attack.mitre.org/techniques/T1546/004/; * Miasma's profile block —
 #     https://research.jfrog.com/post/miasma-worm-returns-to-npm/; * MacSync's .repair-run lines in ~/.zshrc and the
 #     global git hooks — https://securelist.com/macsync-new-version/121383/
-#   6 scheduled jobs — https://attack.mitre.org/techniques/T1053/003/, https://attack.mitre.org/techniques/T1543/001/;
+#   5 scheduled jobs — https://attack.mitre.org/techniques/T1053/003/, https://attack.mitre.org/techniques/T1543/001/;
 #     * GhostAction's cron line — https://blog.gitguardian.com/ghostaction-x-polinrider/
-#   2, 3, 6 † the fake job-interview, fake-meeting and fake-AI-tool families: BeaverTail and InvisibleFerret —
+#   2, 5 † the fake job-interview, fake-meeting and fake-AI-tool families: BeaverTail and InvisibleFerret —
 #     https://www.eset.com/blog/en/research/deceptivedevelopment-targets-freelance-developers,
 #     https://www.group-ib.com/blog/apt-lazarus-python-scripts/,
 #     https://socket.dev/blog/north-korean-apt-lazarus-targets-developers-with-malicious-npm-package,
@@ -41,9 +37,8 @@ ID=GD-RT-03
 #     the fake camera fix (GolangGhost, PylangGhost, FlexibleFerret) — https://dmpdump.github.io/posts/NorthKorea_Backdoor_Stealer,
 #     https://www.sekoia.com/blog/clickfake-interview-campaign-by-lazarus, https://moonlock.com/realtek-macos-malware,
 #     https://www.sentinelone.com/blog/macos-flexibleferret-further-variants-of-dprk-malware-family-unearthed/,
-#     https://www.jamf.com/blog/flexibleferret-malware-continues-to-adapt/, https://blog.talosintelligence.com/python-version-of-golangghost-rat/;
+#     https://www.jamf.com/blog/flexibleferret-malware-continues-to-adapt/;
 #     OtterCookie — https://www.jamf.com/blog/contagious-interview-trojanized-macos-installers/,
-#     https://any.run/cybersecurity-blog/ottercookie-malware-analysis/,
 #     https://www.elastic.co/security-labs/contagious-interview-malware-svg-steganography;
 #     Sapphire Sleet's fake Zoom/Teams update — https://www.microsoft.com/en-us/security/blog/?p=146554;
 #     UNC1069's deepfake Zoom call — https://cloud.google.com/blog/topics/threat-intelligence/unc1069-targets-cryptocurrency-ai-social-engineering;
@@ -52,7 +47,7 @@ ID=GD-RT-03
 #     fake meeting apps — https://any.run/cybersecurity-blog/lazarus-macos-malware-mach-o-man/,
 #     https://www.jamf.com/blog/fake-zoom-installer-delivers-overlord-rat-macos/,
 #     https://www.jamf.com/blog/cloudsyncd-macos-backdoor-fake-zoom-installer/
-#   2, 3, 5, 6 ‡ npm worms and the 2025–2026 Mac stealers and backdoors: Shai-Hulud 2.0 —
+#   2, 4, 5 ‡ npm worms and the 2025–2026 Mac stealers and backdoors: Shai-Hulud 2.0 —
 #     https://www.zscaler.com/blogs/security-research/shai-hulud-v2-poses-risk-npm-supply-chain; the Bitwarden CLI
 #     hijack — https://research.jfrog.com/post/bitwarden-cli-hijack/; SANDWORM_MODE —
 #     https://endorlabs.com/learn/sandworm-mode-dissecting-a-multi-stage-npm-supply-chain-attack; s1ngularity —
@@ -73,14 +68,8 @@ ID=GD-RT-03
 #     https://www.jamf.com/blog/pamstealer-wavel-macos-infostealer/; PasivRobber — https://www.iru.com/threats/pasivrobber;
 #     the malicious Rust crates — https://socket.dev/blog/malicious-rust-crate-evm-units-serves-cross-platform-payloads,
 #     https://blog.rust-lang.org/2025/09/24/crates.io-malicious-crates-fasterlog-and-asyncprintln
-#   7 * editor and app start-up files patched by PolinRider's second stage, its tags and its tab-padded payload —
+#   6 * editor and app start-up files patched by PolinRider's second stage, its tags and its tab-padded payload —
 #     https://blog.greenflagged.dev/posts/2026-11-03-adminide-stack-eth-dead-drop/, https://blog.gitguardian.com/ghostaction-x-polinrider/
-# The PolinRider / BeaverTail pack's C2 addresses (the Nov 2026 hijacked-npm loader's and the accurasofthire loader's
-# among them), and last, the trojanized Claude Code extension's server from https://cursor.com/blog/claude-code-extension-security-notice.
-C2_IPS=" 103.179.143.219 136.0.9.8 154.91.0.103 166.88.134.62 166.88.134.75 166.88.134.82 166.88.4.2 166.88.54.158"
-C2_IPS="$C2_IPS 181.214.149.148 188.43.33.249 198.105.127.210 202.155.8.173 23.27.120.142 23.27.13.135 23.27.13.43"
-C2_IPS="$C2_IPS 23.27.13.72 23.27.20.143 23.27.20.187 23.27.202.27 95.135.181.151 103.179.142.155 91.218.183.174"
-C2_IPS="$C2_IPS 193.247.144.38 166.88.73.46 134.209.82.225 "
 high=""; low=""; skipped=""
 hit() { high="$high$1"$'\n'; }   # a sign of live malware: fails
 seen() { low="$low$1"$'\n'; }    # worth a look, not enough to fail
@@ -143,32 +132,7 @@ done <<EOF
 $verdicts
 EOF
 
-# 2. A connection to a known C2 address. lsof lists your own processes' connections, which is where a loader runs.
-fortkeep_has lsof || { fortkeep_result "$ID" ERROR "Could not list the network connections" "lsof is missing"; exit 0; }
-for ip in $(lsof -nP -iTCP -sTCP:ESTABLISHED -Fn 2>/dev/null | awk -F'->' '/^n/ && NF > 1 {r = $2; sub(/:[0-9]+$/, "", r); gsub(/\[|\]/, "", r); sub(/^::ffff:/, "", r); print r}' | sort -u); do
-  case "$C2_IPS" in *" $ip "*) hit "a connection to $ip, a known PolinRider C2 server" ;; esac
-  case "$ip" in
-    193.32.204.199) hit "a connection to $ip, GhostAction's C2 server" ;;
-    85.137.53.71) hit "a connection to $ip, the Miasma worm's C2 server" ;;
-    95.164.17.24|185.235.241.208|147.124.214.129|147.124.214.237|23.106.253.194|67.203.7.171|45.61.131.218|135.125.248.56|\
-    91.92.120.132|172.86.93.139) hit "a connection to $ip, a known BeaverTail or InvisibleFerret C2 server" ;;
-    216.74.123.191|38.134.148.218|154.62.226.22|72.5.42.93|158.62.198.177|31.57.243.29|31.57.243.190|154.58.204.15|\
-    212.81.47.217|95.169.180.140) hit "a connection to $ip, a C2 server of the fake job-interview camera fix" ;;
-    144.172.101.45|162.0.239.85|147.124.202.205|195.26.248.212|188.40.64.61) hit "a connection to $ip, a known OtterCookie C2 server" ;;
-    172.86.113.102|144.172.114.220) hit "a connection to $ip, the Mach-O Man fake meeting app's C2 server" ;;
-    188.227.196.252|188.227.197.136|83.136.210.180|83.136.208.246|83.136.209.22|83.136.208.48|104.145.210.107)
-      hit "a connection to $ip, a known Sapphire Sleet C2 server" ;;
-    94.154.172.43) hit "a connection to $ip, the Bitwarden CLI worm's C2 server" ;;
-    91.92.242.30) hit "a connection to $ip, the server behind the malicious agent skills (ClawHavoc)" ;;
-    45.146.130.131) hit "a connection to $ip, Odyssey's C2 server" ;;
-    138.124.70.84|138.124.96.160) hit "a connection to $ip, AmnesiaStealer's C2 server" ;;
-    179.43.166.242) hit "a connection to $ip, CrashStealer's C2 server" ;;
-    62.60.226.50) hit "a connection to $ip, Phexia's C2 server" ;;
-    93.88.75.252|148.72.172.53) hit "a connection to $ip, ChillyHell's C2 server" ;;
-  esac
-done
-
-# 3. Known backdoor files and folders, by family.
+# 2. Known backdoor files and folders, by family.
 for f in "$HOME/Library/LaunchAgents/com.apple.sysmond.plist" "$HOME/.config/.smt" "$HOME/.config/.smtk" "$HOME/.n2" "$HOME/.npl" "$HOME/.sysinfo"; do
   there "$f" && hit "$(fortkeep_tilde "$f") exists (a known backdoor file)"
 done
@@ -266,7 +230,7 @@ for d in "$HOME/.node_modules" "$HOME/.node_module"; do
   fi
 done
 
-# 4. Loader staging in the temp folders: an npm stage, staged pip packages, a dotfile named after you in base64, and
+# 3. Loader staging in the temp folders: an npm stage, staged pip packages, a dotfile named after you in base64, and
 # the files the trojanized extension and MacSync's dropper leave there.
 me="$(id -un)"
 while IFS= read -r t; do
@@ -310,7 +274,7 @@ done <<EOF
 $tmpdirs
 EOF
 
-# 5. Start-up files that fetch, decode or run inline code each time a shell or npm starts. Line numbers only: a line can hold a token.
+# 4. Start-up files that fetch, decode or run inline code each time a shell or npm starts. Line numbers only: a line can hold a token.
 # Only a download that is run, or decoded text piped into a shell, is a sign; aliases and helper functions that decode
 # or run a one-liner are common, so they are only noted.
 w='([^[:alnum:]_]|$)'; sh="(ba|z|da)?sh$w"
@@ -351,7 +315,7 @@ if [ -n "$g" ] && ! fortkeep_needs_clt "$g"; then
   done
 fi
 
-# 6. Scheduled jobs whose command runs inline code or a loader staged in a temp folder.
+# 5. Scheduled jobs whose command runs inline code or a loader staged in a temp folder.
 sus() {  # reads commands, one per line; prints the number of each that runs inline code or a staged loader
   FORTKEEP_TMPS="$tmps" /usr/bin/perl -ne '
     BEGIN { our $re = join "|", (map { quotemeta($_) . q{/\.(npm|pip)\b} } grep { length } split /\n/, $ENV{FORTKEEP_TMPS}), q{/\.node_modules?\b} }
@@ -407,7 +371,7 @@ for d in "$HOME/Library/LaunchAgents" "$(fortkeep_path /Library/LaunchAgents)" "
 done
 [ "$apple" -eq 0 ] || seen "$apple agent(s) in your own LaunchAgents use an Apple label, as malware does to blend in: worth a look"
 
-# 7. Editor and app start-up files that PolinRider's second stage patches, so opening the app reruns the loader: its
+# 6. Editor and app start-up files that PolinRider's second stage patches, so opening the app reruns the loader: its
 # tags (in pieces, as every malware marker here), its eval(atob( payload, or a long tab run before an eval. These files
 # can be megabytes: at most 32 MB of each is read. A file that can't be read, or only in part, is noted.
 apps=()
@@ -447,5 +411,5 @@ if [ "$n" -gt 0 ]; then
   fortkeep_result "$ID" FAIL "$n sign(s) of live malware on this Mac" "$(fortkeep_join "$(printf '%s\n' "$high" | head -5)" '; '). Don't open new work or type passwords; type /if-red.$skipped"
 else
   note="$(fortkeep_join "$low" '; ')$skipped"
-  fortkeep_result "$ID" PASS "No live malware process, C2 connection or known backdoor file" "${note# }"
+  fortkeep_result "$ID" PASS "No live malware process or known backdoor file" "${note# }"
 fi

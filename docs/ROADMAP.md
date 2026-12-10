@@ -9,8 +9,6 @@ What's left to build. What fortkeep doesn't stop yet is in the [threat model](th
 - **Exact exclusion steps per security tool.** `docs/security-tools.md` has CrowdStrike Falcon's; Defender,
   SentinelOne, Bitdefender and others come from the wrong-result reports of people whose tool stopped a check.
 - **Measure a run.** How long a full check takes on a reference Mac, and which checks are slow.
-- **A versioned indicator pack.** Malware indicators that update without a new release, each with its public source,
-  and a cross-check against public malicious-package data when a release is built.
 - **A daily light check.** An optional daily run of only the urgent checks (live malware, poisoned repos), which are
   quick; the full review stays weekly.
 - **An agent-led hunt.** An optional scan where your agent looks through this Mac's repos and start-up files for
@@ -26,5 +24,5 @@ What's left to build. What fortkeep doesn't stop yet is in the [threat model](th
 
 ## Later (v2+)
 
-Indicator pack updates (new PolinRider markers and hosts as they appear); plugin packaging; Windows and Linux; a
+Plugin packaging; Windows and Linux; a
 standalone lessons track; central reporting; a clean-VM test harness.

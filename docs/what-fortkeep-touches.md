@@ -12,7 +12,7 @@ looks at. In short:
   sharing services, screen lock, `/etc/pam.d/sudo_local`, launchd's user PATH, and the DNS servers in use.
 - **Installed apps and running programs:** names and versions of security tools (`/Applications`,
   `~/Applications`), the system extensions list, and the running processes' names, terminals, ages and working
-  folders. GD-RT-03 also lists your own network connections, and reads the process list's command lines only to
+  folders. GD-RT-03 also reads the process list's command lines only to
   recognise a hidden node or python loader or a reverse SSH tunnel, never reporting them. It reads the start-up files
   of VS Code, Cursor, Antigravity, GitHub Desktop and Discord that malware patches, and your global git hooks.
   GD-RT-04 runs `codesign` on any Ledger, Trezor, Exodus or Atomic Wallet app in `/Applications` and
