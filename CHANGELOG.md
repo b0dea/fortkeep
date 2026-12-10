@@ -3,6 +3,11 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.8
+
+- **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed
+  JSON as one long string was reported as "code hidden after a long run of spaces", an urgent false alarm.
+
 ## 0.1.7
 
 - **The live-malware check knows the fake job-interview and fake-meeting families.** It now finds the files and start-up
