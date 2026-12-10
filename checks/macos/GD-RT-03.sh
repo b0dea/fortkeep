@@ -356,7 +356,7 @@ sus() {  # reads commands, one per line; prints the number of each that runs inl
   FORTKEEP_TMPS="$tmps" /usr/bin/perl -ne '
     BEGIN { our $re = join "|", (map { quotemeta($_) . q{/\.(npm|pip)\b} } grep { length } split /\n/, $ENV{FORTKEEP_TMPS}), q{/\.node_modules?\b} }
     our $re; print "$.\n" if "$_ " =~ /(node|python[0-9.]*)\s+-[ce]\s/i || /$re/
-      || /base64\s+(-d|-D|--decode)\b[^|]*\|\s*(sudo\s+)?(osascript|(ba|z|da)?sh)\b/ || /osascript\s+-e\b.*\b(curl|wget)\b/'
+      || /base64\s+(-d|-D|--decode)\b[^|]*\|\s*(sudo\s+)?(osascript|(ba|z|da)?sh)\b/ || /osascript\s+-e\b[^;&|]*\b(curl|wget)\b/'
 }
 if ct="$(crontab -l 2>/dev/null)"; then
   body="$(printf '%s\n' "$ct" | sed 's/^[[:space:]]*#.*//')"
