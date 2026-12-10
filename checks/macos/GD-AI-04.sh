@@ -5,15 +5,14 @@ ID=GD-AI-04
 # Sources (checked 2026-12-10):
 #   text decoded with base64 and piped into bash, and a download from a raw IP run by a shell: ClawHavoc's skill
 #     "prerequisite" — https://www.trendaisecurity.com/en-us/resources-insights/trendai-security-blog/malicious-openclaw-skills-used-to-distribute-atomic-macos-stealer
-#   glot.io and rentry.co, the paste sites ClawHavoc's skills sent people to — https://unit42.paloaltonetworks.com/openclaw-ai-supply-chain/,
-#     https://thehackernews.com/2026/02/researchers-find-341-malicious-clawhub.html
-#   pastebin.com and paste.ee hosting payloads — https://attack.mitre.org/techniques/T1102/
-#   trycloudflare.com tunnels delivering malware — https://www.proofpoint.com/us/blog/threat-insight/threat-actor-abuses-cloudflare-tunnels-deliver-rats
-#   ngrok tunnels — https://attack.mitre.org/software/S0508/, and its domains — https://ngrok.com/docs/universal-gateway/domains/
+#   the paste and tunnel sites: checks/lib/runs-code.pl
 #   invisible characters hiding instructions from the person in an agent's rules file —
 #     https://www.pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents
-# A skill's SKILL.md and the scripts beside it, so a folder with a lot of other code finishes in time.
-MAX_FILES=20000; MAX_BYTES=1048576
+#   Unicode tag characters spell text invisibly; England, Scotland and Wales are the emoji flags written with them —
+#     https://www.unicode.org/reports/tr51/
+# Past the size limit a file's first and last HALF bytes are read; past the count limit the check can't pass.
+MAX_FILES=20000; MAX_BYTES=1048576; HALF=524288
+LIB="$(cd "$(dirname "$0")/../lib" && pwd)"
 
 skipped=0; roots=""; added=""
 add() {  # DIR — walked once, by its physical path, if it exists and isn't private; sets added to that path when new
@@ -41,7 +40,8 @@ $HOME/.openclaw/skills
 $HOME/.cursor/skills
 EOF
 while IFS= read -r d; do
-  [ -n "$d" ] && { add "$d/plugins/cache"; add "$d/plugins/marketplaces"; }
+  # The plugins installed; plugins/marketplaces holds the catalogues' copies of plugins that may never be installed.
+  [ -n "$d" ] && add "$d/plugins/cache"
 done <<EOF
 $claude
 EOF
@@ -52,127 +52,158 @@ if [ -z "$roots" ]; then
   exit 0
 fi
 
-files() {
+files() {  # every file and folder under the roots, NUL-separated; a linked file once its target isn't private
+  local r l t
   while IFS= read -r r; do
     [ -n "$r" ] || continue
-    fortkeep_walk "$r" \( -name node_modules -o -name .git \) -prune -o -type f \( -iname SKILL.md -o -iname '*.sh' \
-      -o -iname '*.bash' -o -iname '*.zsh' -o -iname '*.command' -o -iname '*.py' -o -iname '*.js' -o -iname '*.mjs' \
-      -o -iname '*.cjs' -o -iname '*.ts' -o -iname '*.mts' -o -iname '*.cts' \) -print0
+    # node_modules is skipped only where it is one: beside a package.json.
+    fortkeep_walk "$r" \( -name .git -o \( -name node_modules -exec test -e '{}/../package.json' \; \) \) -prune \
+      -o \( -type f -o -type d \) -print0
+    while IFS= read -r -d '' l; do
+      t="$(fortkeep_realpath "$l")"
+      if fortkeep_is_private "$t" || fortkeep_private_physical "$t"; then printf '!private\0'; continue; fi
+      [ -f "$t" ] && printf '%s\0' "$l"
+    done < <(fortkeep_walk "$r" \( -name .git -o \( -name node_modules -exec test -e '{}/../package.json' \; \) \) -prune -o -type l -print0)
   done <<EOF
 $roots
 EOF
 }
-# One line per finding: H (fails) or N<kind> (noted), then the place as "~/path line N: rule". The line itself is never
-# printed: it can hold a token. Last, S with the files read, those over the size limit and those past the count limit.
+# One line per finding: H (fails), N<kind> (noted) or U (could not be read), then the place as "~/path line N: rule".
+# The line itself is never printed: it can hold a token. Last, S with the files read, those read only in part and
+# those past the count limit.
 if ! out="$(files | /usr/bin/perl -e '
-  use strict; use warnings; use Encode ();
-  my ($max_files, $max_bytes, @home) = @ARGV;  # the home folder as spelled and by its physical path
+  use strict; use warnings; use Encode (); use JSON::PP ();
+  my ($lib, $max_files, $max_bytes, $half, @home) = @ARGV;  # the home folder as spelled and by its physical path
+  require $lib;
   my %seen;
   my ($n, $big, $left) = (0, 0, 0);
-  my @bad = qw(glot.io rentry.co pastebin.com paste.ee trycloudflare.com ngrok.io ngrok.app ngrok.dev ngrok.pizza
-    ngrok-free.app ngrok-free.dev ngrok-free.pizza);
-  my $dec = qr{\bbase64\b[^|\n]*?\s(?:-[a-zA-Z]*[dD]\b|--decode\b)|\bxxd\b[^|\n]*?\s-[a-z]*r|\bopenssl\b[^|\n]*?(?:\s-d\b[^|\n]*?base64|base64[^|\n]*?\s-d\b)};
-  my $pipe = qr{(?<!\|)\|(?!\|)\s*(?:sudo\s+(?:-\S+\s+)*)?(?:/\S*/)?(?:env\s+)?};
-  my $sh = qr{(?:(?:ba|z|da|k)?sh|osascript)(?![\w.-])};
-  # python or node runs what is piped in only when it reads its program from stdin: nothing after it, or a lone -.
-  my $stdin = qr{(?:python[0-9.]*|node)(?:\s+-)?\s*(?=[;&|)"\x27`]|$)};
-  my $run = qr{(?:\b(?:ba|z|da|k)?sh(?:\s+-c)?|\beval|\bsource|(?<![\w.])\.|\bosascript\s+-e)\s+["\x27]?(?:\$\(|`|<\()};
-  my $decode_run = qr{(?:$dec)[^|\n]*$pipe$sh|$run[^)`\n]*?(?:$dec)};
-  my $inline = qr{(?:^|[^\w-])(?:node\s+-e|python[0-9.]*\s+-c)\b};
-  sub class {  # the download text, its worst host: raw (a public IP), paste (a paste or tunnel host) or named
-    my $s = shift; my @h; my $w = "named";
-    push @h, lc $1 while $s =~ m{(?:https?|ftp)://(?:[^/\s"\x27\@]*\@)?(\[[^\]]*\]|[^/\s"\x27`:)?#;|]+)}gi;
-    push @h, $1 while $s =~ m{(?:^|[\s"\x27=])(\d{1,3}(?:\.\d{1,3}){3})(?=[:/\s"\x27`)]|$)}g;
-    for my $h (@h) {
-      if ($h =~ /^\[/) { return "raw" unless $h eq "[::1]"; next }
-      if ($h =~ /^(\d+)\.(\d+)\.\d+\.\d+$/) {
-        return "raw" unless $1 == 127 || $1 == 10 || $1 == 0 || ($1 == 192 && $2 == 168) || ($1 == 172 && $2 >= 16 && $2 <= 31) || ($1 == 169 && $2 == 254);
-        next;
-      }
-      $h =~ s/\.$//;
-      for my $d (@bad) { $w = "paste" if $h eq $d || substr($h, -length($d) - 1) eq ".$d" }
+  my $code = qr/\.(?:sh|bash|zsh|command|py|[cm]?js|[cm]?ts|md)$/i;
+  sub tilde { my $p = shift; for my $h (grep { length } @home) { last if $p =~ s{^\Q$h\E(?=/)}{~} } $p }
+  sub judge {  # TEXT — H, Ndl or Ninline and the reason, or ()
+    my $l = shift;
+    my ($run, @d) = RunsCode::runs($l);
+    return ("H", "decoded text run by a shell") if ($run // "") eq "decode";
+    if ($run) {
+      my $c = RunsCode::download_class(@d);
+      return ("H", "a download from a raw IP address run by a shell") if $c eq "raw";
+      return ("H", "a download from a paste or tunnel site run by a shell") if $c eq "paste";
+      return ("Ndl", "a download run by a shell");
     }
-    return $w;
+    return ("Ninline", "inline node or python code") if RunsCode::inline($l);
+    return ();
   }
-  sub downloads {  # LINE — the text of each download in it that a shell or interpreter runs
-    my $l = shift; my @d;
-    while ($l =~ /$pipe(?:$sh|$stdin)/g) {
-      my $st = substr($l, 0, $-[0]); $st = substr($st, rindex($st, "|") + 1); $st = substr($st, -500) if length $st > 500;
-      push @d, $st if $st =~ /\b(?:curl|wget)\b/;
+  sub lines {  # PLACE TEXT FIRST_LINE — each line judged; FIRST_LINE undef for a file'"'"'s tail, whose line numbers are unknown
+    my ($p, $buf, $first) = @_;
+    return unless $buf =~ /curl|wget|base64|xxd|openssl|node|python/;
+    my $i = ($first // 1) - 1; my $join = "";
+    for my $l (split /\n/, $buf, -1) {
+      $i++;
+      if ($l =~ s/\\\r?$//) { $join .= "$l "; next }  # a command continued on the next line
+      $l = $join . $l; $join = "";
+      next unless $l =~ /curl|wget|base64|xxd|openssl|node|python/;
+      my ($k, $why) = judge($l);
+      print "$k\t$p ", (defined $first ? "line $i" : "near the end"), ": $why\n" if $k;
     }
-    push @d, $1 while $l =~ /$run\s*((?:curl|wget)\b[^)`\n]{0,500})/g;
-    return @d;
+  }
+  sub commands {  # JSON — the command line of each object in it with a "command", and where it sits
+    my ($j, $at) = @_; my @c;
+    if (ref $j eq "HASH") {
+      if (!ref $j->{command} && defined $j->{command}) {
+        push @c, [$at, join(" ", $j->{command}, ref $j->{args} eq "ARRAY" ? grep({ !ref } @{$j->{args}}) : ())];
+      }
+      push @c, commands($j->{$_}, $at eq "" ? $_ : "$at.$_") for sort keys %$j;
+    } elsif (ref $j eq "ARRAY") { push @c, commands($_, $at) for @$j }
+    return @c;
+  }
+  sub hidden {  # PLACE TEXT FIRST_LINE — invisible text in instructions an agent reads
+    my ($p, $buf, $first) = @_;
+    my $i = ($first // 1) - 1;
+    for my $l (split /\n/, Encode::decode("UTF-8", $buf), -1) {
+      $i++;
+      next unless $l =~ /[\x{200B}\x{200D}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FE00}-\x{FE0F}\x{E0000}-\x{E01EF}]/;
+      # Emoji use some of these: the three flags written with tag characters, a joiner between two pictographs.
+      $l =~ s/\x{1F3F4}\x{E0067}\x{E0062}(?:\x{E0065}\x{E006E}\x{E0067}|\x{E0073}\x{E0063}\x{E0074}|\x{E0077}\x{E006C}\x{E0073})\x{E007F}//g;
+      $l =~ s/(?<=[\x{2190}-\x{2BFF}\x{1F000}-\x{1FAFF}\x{FE0F}])\x{200D}(?=[\x{2190}-\x{2BFF}\x{1F000}-\x{1FAFF}])//g;
+      my $at = defined $first ? "line $i" : "near the end";
+      my @why;
+      push @why, "Unicode tag characters" if $l =~ /[\x{E0000}-\x{E007F}]/;
+      push @why, "a run of variation selectors" if $l =~ /[\x{FE00}-\x{FE0F}\x{E0100}-\x{E01EF}]{10}/;
+      if (@why) { print "H\t$p $at: invisible text (" . join(", ", @why) . ")\n" }
+      # Right-to-left text and word breaks use these, so they are only worth a look.
+      elsif ($l =~ /[\x{200B}\x{200D}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}]/) { print "Nhid\t$p $at: a zero-width or text-direction character\n" }
+    }
   }
   local $/ = "\0";
   while (my $f = <STDIN>) {
     chomp $f;
-    my @st = stat $f or next;
+    if ($f eq "!private") { print "P\n"; next }
+    my $p = tilde($f);
+    if (-d $f) { opendir(my $d, $f) or print "U\t$p\n"; next }
+    my $b = $f =~ s{.*/}{}r;
+    my $json = $b =~ /\.json$/i;
+    next unless $json || $b =~ $code || $b !~ /.\./;
+    my @st = stat $f or do { print "U\t$p\n"; next };
     next if $seen{"$st[0]:$st[1]"}++;
+    open(my $h, "<", $f) or do { print "U\t$p\n"; next };
+    binmode $h;
+    if ($b !~ /.\./ && !$json && $b !~ $code) { my $two = ""; read($h, $two, 2); next unless $two eq "#!"; seek($h, 0, 0) }
     if ($n >= $max_files) { $left++; next }
-    if ($st[7] > $max_bytes) { $big++; next }
-    my $buf;
-    { local $/; open(my $h, "<", $f) or next; $buf = <$h>; close $h }
-    $buf //= ""; $n++;
-    my $p = $f; for my $h (grep { length } @home) { last if $p =~ s{^\Q$h\E(?=/)}{~} }
-    if ($buf =~ /curl|wget|base64|xxd|openssl|node|python/) {
-      my $i = 0;
-      for my $l (split /\n/, $buf) {
-        $i++;
-        my ($k, $why);
-        if ($l =~ $decode_run) { ($k, $why) = ("H", "decoded text run by a shell") }
-        else {
-          my $c = "";
-          for my $d (downloads($l)) { my $x = class($d); $c = $x if $x eq "raw" || ($x eq "paste" && $c ne "raw") || $c eq "" }
-          if ($c eq "raw") { ($k, $why) = ("H", "a download from a raw IP address run by a shell") }
-          elsif ($c eq "paste") { ($k, $why) = ("H", "a download from a paste or tunnel site run by a shell") }
-          elsif ($c ne "") { ($k, $why) = ("Ndl", "a download run by a shell") }
-          elsif ($l =~ $inline) { ($k, $why) = ("Ninline", "inline node or python code") }
-        }
-        print "$k\t$p line $i: $why\n" if $k;
-      }
+    $n++;
+    my ($head, $tail) = ("", undef);
+    if ($st[7] > $max_bytes) {
+      $big++;
+      read($h, $head, $half); seek($h, -$half, 2); read($h, $tail, $half);
+      $tail =~ s/^[^\n]*\n//;  # the line cut in two
+    } else { local $/; $head = <$h> // "" }
+    close $h;
+    if ($json) {
+      next if defined $tail;
+      my $j = eval { JSON::PP->new->relaxed->decode($head) };
+      next unless ref $j eq "HASH" && ($b eq ".mcp.json" || exists $j->{hooks} || exists $j->{mcpServers});
+      for my $c (commands($j, "")) { my ($k, $why) = judge($c->[1]); print "$k\t$p, the command at $c->[0]: $why\n" if $k }
+      next;
     }
-    next unless $f =~ m{(?:^|/)skill\.md$}i;
-    my $i = 0;
-    for my $l (split /\n/, Encode::decode("UTF-8", $buf)) {
-      $i++;
-      next unless $l =~ /[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FE00}-\x{FE0F}\x{E0000}-\x{E01EF}]/;
-      # Emoji use some of these: a tag run closes a subdivision flag, a joiner sits between two emoji.
-      $l =~ s/\x{1F3F4}[\x{E0020}-\x{E007E}]+\x{E007F}//g;
-      $l =~ s/(?<=[\x{2190}-\x{2BFF}\x{1F000}-\x{1FAFF}\x{FE0F}])\x{200D}(?=[\x{2190}-\x{2BFF}\x{1F000}-\x{1FAFF}])//g;
-      my @why;
-      push @why, "Unicode tag characters" if $l =~ /[\x{E0000}-\x{E007F}]/;
-      push @why, "a run of variation selectors" if $l =~ /[\x{FE00}-\x{FE0F}\x{E0100}-\x{E01EF}]{10}/;
-      # U+200C, U+200E and U+200F are ordinary in Persian, Arabic and Hebrew text, so they do not count.
-      push @why, "a zero-width or text-direction character" if $l =~ /[\x{200B}\x{200D}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}]/;
-      print "H\t$p line $i: invisible text (" . join(", ", @why) . ")\n" if @why;
-    }
+    lines($p, $head, 1); lines($p, $tail, undef) if defined $tail;
+    next unless $b =~ /^skill\.md$/i || $f =~ m{/(?:commands|agents)/[^/]+\.md$}i;
+    hidden($p, $head, 1); hidden($p, $tail, undef) if defined $tail;
   }
   print "S\t$n\t$big\t$left\n";
-' "$MAX_FILES" "$MAX_BYTES" "$HOME" "$(fortkeep_physical "$HOME")")"; then
+' "$LIB/runs-code.pl" "$MAX_FILES" "$MAX_BYTES" "$HALF" "$HOME" "$(fortkeep_physical "$HOME")")"; then
   fortkeep_result "$ID" ERROR "Could not read the skill and plugin files" "the scan stopped${excl:+ $excl}"; exit 0
 fi
+! printf '%s\n' "$out" | grep -qx P || { skipped=1; excl="(a private folder was excluded)"; }
 
 hits="$(printf '%s\n' "$out" | sed -n 's/^H	//p')"
 dl="$(printf '%s\n' "$out" | sed -n 's/^Ndl	//p')"
 inl="$(printf '%s\n' "$out" | sed -n 's/^Ninline	//p')"
+hid="$(printf '%s\n' "$out" | sed -n 's/^Nhid	//p')"
+unread="$(printf '%s\n' "$out" | sed -n 's/^U	//p')"
 IFS=$'\t' read -r _ n big left <<EOF
 $(printf '%s\n' "$out" | grep '^S	')
 EOF
 first() { fortkeep_join "$(printf '%s\n' "$1" | head -"$2")" '; '; }
 cap=""
-[ "${big:-0}" -eq 0 ] || cap="$big file(s) over 1 MB not read"
+[ "${big:-0}" -eq 0 ] || cap="$big file(s) over 1 MB: only their first and last 512 KB read"
 [ "${left:-0}" -eq 0 ] || cap="${cap:+$cap; }stopped after $MAX_FILES files, $left not read"
+u="$(fortkeep_count "$unread")"
+[ "$u" -eq 0 ] || cap="${cap:+$cap; }could not read $u file(s) or folder(s): $(first "$unread" 3)$([ "$u" -le 3 ] || printf ' and %s more' $((u - 3)))"
 h="$(fortkeep_count "$hits")"
 if [ "$h" -gt 0 ]; then
   note="$(first "$hits" 5)"; [ "$h" -le 5 ] || note="$note; and $((h - 5)) more"
   fortkeep_result "$ID" FAIL "$h download-and-run step(s) or hidden text in installed skills or plugins" \
     "$note. Don't run the skill or its steps; remove it, and if you ran one, type /if-red.${cap:+ $cap.}${excl:+ $excl}"
+  exit 0
+fi
+notes=""
+c="$(fortkeep_count "$dl")"
+[ "$c" -eq 0 ] || notes="$c line(s) pipe a download from a named site or your own network into a shell, as install steps do: $(first "$dl" 3)"
+c="$(fortkeep_count "$inl")"
+[ "$c" -eq 0 ] || notes="${notes:+$notes. }$c line(s) run inline node or python code, as tools often do: $(first "$inl" 2)"
+c="$(fortkeep_count "$hid")"
+[ "$c" -eq 0 ] || notes="${notes:+$notes. }$c line(s) hold a zero-width or text-direction character, as right-to-left text does; read them for hidden text: $(first "$hid" 2)"
+if [ "${left:-0}" -gt 0 ] || [ "$u" -gt 0 ]; then
+  fortkeep_result "$ID" ERROR "Could not read every skill and plugin file" "$cap${notes:+. $notes}${excl:+. $excl}"
 else
-  notes=""
-  c="$(fortkeep_count "$dl")"
-  [ "$c" -eq 0 ] || notes="$c line(s) pipe a download from a named site into a shell, as install steps do: $(first "$dl" 3)"
-  c="$(fortkeep_count "$inl")"
-  [ "$c" -eq 0 ] || notes="${notes:+$notes. }$c line(s) run inline node or python code, as tools often do: $(first "$inl" 2)"
   [ -z "$cap" ] || notes="${notes:+$notes. }$cap"
   [ -z "$excl" ] || notes="${notes:+$notes. }$excl"
   fortkeep_result "$ID" PASS "No download-and-run steps or hidden text in ${n:-0} skill and plugin file(s)" "$notes"
