@@ -118,3 +118,14 @@
   teach: teach/GD-RT-04.md
   timeout: 120
   urgent: true
+- id: GD-AI-03
+  title: Personal agent configs run no hidden or temp code and keep the vendor API endpoint
+  layer: gold
+  level: MUST
+  check: checks/macos/GD-AI-03.sh
+  fix: null
+  fix_needs_admin: false
+  risk: low
+  alternatives: []
+  teach: teach/GD-AI-03.md
+  timeout: 30

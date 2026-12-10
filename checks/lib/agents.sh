@@ -110,6 +110,12 @@ EOF
 }
 
 fortkeep_hook_script() {  # HOOK_COMMAND — the script file it runs, if it exists
+  local p; p="$(fortkeep_hook_program "$1")"
+  case "$p" in /*) [ -f "$p" ] && printf '%s\n' "$p" ;; esac
+  return 0
+}
+
+fortkeep_hook_program() {  # HOOK_COMMAND — the program or script it runs, as written (~ and $HOME expanded), whether or not it exists
   # One rule for every caller: quotes dropped, then leading VAR=value words, `env` and its options, and an
   # interpreter and its options skipped; ~ and $HOME expanded.
   local w first
@@ -151,8 +157,7 @@ fortkeep_hook_script() {  # HOOK_COMMAND — the script file it runs, if it exis
       '$CLAUDE_PLUGIN_ROOT/'*) first="$FORTKEEP_PLUGIN_ROOT/${first#\$CLAUDE_PLUGIN_ROOT/}" ;;
     esac
   fi
-  case "$first" in /*) [ -f "$first" ] && printf '%s\n' "$first" ;; esac
-  return 0
+  [ -z "$first" ] || printf '%s\n' "$first"
 }
 # Where the other coding agents keep the files that guard them (GD-AI-01 hashes them, GD-AI-02 reads them).
 fortkeep_opencode_dir() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/opencode"; }
