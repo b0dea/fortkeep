@@ -29,23 +29,31 @@ my $sudo = qr/sudo(?:\s+(?:-[A-Za-z]*[ugCDprtTU]\s+[^\s|;&]+|--(?:user|group)\s+
 my $env = qr/env(?:\s+(?:-[uPSC]\s+[^\s|;&]+|-[A-Za-z]+|--[\w-]+(?:=[^\s|;&]*)?))*/;
 my $assign = qr/[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s|;&]*)/;
 my $prefix = qr/(?:$path(?:$sudo|$env|exec|nohup)\s+|$assign\s+)*/;
-# A program that runs what is piped in: a shell (not given -c, which runs its argument instead), osascript (not given
-# -e), and python or node only when they read the program from stdin: nothing after them, or a lone -.
-my $sh_stdin = qr/(?:(?:ba|z|da|k)?sh(?![\w.-])(?!(?:\s+-[A-Za-z]+)*?\s+-[A-Za-z]*c[A-Za-z]*(?![\w-]))|osascript(?![\w.-])(?!\s+-e(?![\w-])))/;
+# A program that runs what is piped in, only when it reads its program from stdin: a shell with nothing but options
+# after it (-c runs its argument, a file argument runs that file) or with -s; osascript without -e or a script file;
+# python or node with nothing after them, or a lone -.
+my $end = qr/\s*(?=[;&|)"'`\\]|$)/;
+my $shopt = qr/\s+(?:[-+][abd-zA-Z]*o\s+\w+|[-+][abd-zA-Z]*)/;  # any option but -c
+my $sh_stdin = qr/(?:(?:ba|z|da|k)?sh(?![\w.-])(?:$shopt)*(?:\s+-[A-Za-z]*s[A-Za-z]*(?![\w-])|$end)
+  |osascript(?![\w.-])(?:\s+-[lsi]\w*(?:\s+(?!-)\w+)?)*$end)/x;
 my $py_stdin = qr/(?:python[0-9.]*|node)(?:\s+-(?![\w-])|\s*(?=[;&|)"'`\\]|$))/;
 my $runner = qr/\s*$prefix$path(?:$sh_stdin|$py_stdin)/;
 # Decoding: base64 -d/-D/--decode (flags may be combined, -di), xxd -r, openssl ... -d.
 our $decoder = qr{(?<![\w.-])(?:base64(?![\w.-])[^|;&\n]*?\s(?:-[A-Za-z]*[dD][A-Za-z]*|--decode)(?![\w-])
   |xxd(?![\w.-])[^|;&\n]*?\s-[A-Za-z]*r[A-Za-z]*(?![\w-])|openssl(?![\w.-])[^|;&\n]*?\s-d(?![\w-]))}x;
 # A program handed the output of $( ), backticks or <( ) as its code: sh -c "$(...)", bash <(...), eval, source, ., and
-# osascript -e, python -c, node -e.
-my $sub = qr{(?<![\w.-])(?:$path(?:ba|z|da|k)?sh(?:\s+(?:-o\s+\w+|[-+][A-Za-z]+))*|eval|source|(?<![\w./-])\.|$path\bosascript(?:\s+-e)?
+# osascript -e, python -c, node -e. It starts a command: at the start, after a space, a separator or a quote, never
+# inside a word (or a long base64 run, which would make the search slow).
+my $sub = qr{(?<![^\s|;&()<"'`=])(?:$path(?:ba|z|da|k)?sh(?:\s+(?:-o\s+\w+|[-+][A-Za-z]+))*|eval|source|(?<![^\s;&|(])\.|$path\bosascript(?:\s+-e)?
   |python[0-9.]*\s+-c|node\s+-e)\s+\\?["']?(?:\$\(|`|<\()}x;
+# Text that describes the attack rather than carries it: the decoded input is a placeholder (..., an ellipsis, <blob>).
+my $ph = qr/["']?(?:\.\.\.|\xe2\x80\xa6|<[^<>|\s]+>)["']?/;
+my $placeholder = qr/(?:echo|printf)\s+$ph\s*$pipe\s*$decoder|$decoder\s+$ph(?=\s|$)/;
 
 sub runs {  # TEXT — ("decode") when it runs decoded text, ("download", the download commands) when it runs downloads, or ()
   my $t = shift;
-  $t =~ s/\\\r?\n/ /g;  # a command continued on the next line
-  return ("decode") if $t =~ /$decoder$stage(?:$pipe$stage)*?$pipe$runner/ || $t =~ /$sub[^)`\n]*?$decoder/;
+  $t =~ s/(\\|\|)[ \t]*\r?\n/$1 eq "|" ? "| " : " "/ge;  # a command continued on the next line (after \ or |)
+  return ("decode") if ($t =~ /$decoder$stage(?:$pipe$stage)*?$pipe$runner/ || $t =~ /$sub[^)`\n]*?$decoder/) && $t !~ $placeholder;
   my @d;
   push @d, $1 while $t =~ /($fetch$stage)(?:$pipe$stage)*?$pipe$runner/g;
   push @d, $1 while $t =~ /$sub[^)`\n]*?($fetch[^)`\n]*)/g;
@@ -66,9 +74,10 @@ sub url_host {  # URL — its host, lower case, without brackets' contents chang
   return $a;
 }
 
-sub hosts {  # TEXT — the hosts of the URLs in it, and of bare IP addresses (curl takes 203.0.113.7/x without a scheme)
+sub hosts {  # TEXT — the hosts of the URLs in it, also of those written without a scheme, which curl and wget take
   my $s = shift; my @h;
   push @h, url_host($1) while $s =~ m{\b([a-z][a-z0-9+.-]*://[^\s"'`<>|;)]*)}gi;
+  push @h, url_host($1) while $s =~ m{(?:^|[\s"'=])([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(?::\d+)?(?:/[^\s"'`<>|;)]*)?)(?=[\s"'`)]|$)}gi;
   push @h, url_host($1) while $s =~ m{(?:^|[\s"'=])((?:0x[0-9a-f]+|\d+)(?:\.(?:0x[0-9a-f]+|\d+)){3}(?:[:/][^\s"'`<>|;)]*)?)(?=[\s"'`)]|$)}gi;
   push @h, url_host($1) while $s =~ m{(?:^|[\s"'=])((?:0x[0-9a-f]+|\d+)[:/][^\s"'`<>|;)]*)}gi;
   return @h;

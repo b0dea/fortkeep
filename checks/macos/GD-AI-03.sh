@@ -18,7 +18,7 @@ LIB="$(cd "$(dirname "$0")/../lib" && pwd)"
 # list), hooks (Claude Code, Codex and Gemini nest them under matchers; Cursor doesn't), Claude Code's command-running
 # keys, and the base URLs in env (https://code.claude.com/docs/en/env-vars names the ANTHROPIC_*_BASE_URL ones).
 read_json='
-def clean: tostring | gsub("\\\\\\r?\\n"; " ") | gsub("[\\r\\n]+"; "; ") | gsub("[[:cntrl:]]+"; " ");
+def clean: tostring | gsub("\\\\\\r?\\n"; " ") | gsub("\\|[ \\t]*\\r?\\n"; "| ") | gsub("[\\r\\n]+"; "; ") | gsub("[[:cntrl:]]+"; " ");
 def row($k; $n; $t): [$k, ($n | clean), "1", ($t | clean)] | join("\u001f");
 def cmdline: [(.command // empty | strings)] + [(.args // [] | arrays | .[] | tostring)] | join(" ");
 def urls: .env // {} | objects | to_entries[]
@@ -61,7 +61,7 @@ read_toml() {
     sub out { my ($p, $n, $x) = @_; my @p = map { s/[\x00-\x1f\x7f]+/ /gr } @$p;
       my $v = $x->[1] =~ s/\\\r?\n/ /gr =~ s/[\r\n]+/; /gr =~ s/[\x00-\x1f\x7f]+/ /gr;
       my $k = $p[-1] // "";
-      return if grep { /instructions|prompt/i } @p;
+      return if $k =~ /instructions|prompt/i;
       if ($k =~ /^(?:base_url|ANTHROPIC_[A-Z_]*BASE_URL|OPENAI_BASE_URL)$/) { print join("\x1f", "url", $k eq "base_url" ? join(".", @p) : $k, 0, $v), "\n" }
       elsif ($p[0] eq "mcp_servers" && @p > 1) { print join("\x1f", "mcp", $p[1], (@p == 3 && $k eq "command") ? 1 : 0, $v), "\n" }
       elsif ($p[0] eq "notify" && @p == 1) { print join("\x1f", "hook", "notify", $n == 0 ? 1 : 0, $v), "\n" }
