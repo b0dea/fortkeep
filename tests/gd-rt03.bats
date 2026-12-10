@@ -287,3 +287,66 @@ EOS"
   mv "$HOME/.local/bin/onedrive" "$HOME/.local/bin/OneDrive"
   chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.local/bin/OneDrive exists (a known fake meeting app file)"* ]]
 }
+@test "GD-RT-03 a connection to a newer Mac stealer's or npm worm's C2 → FAIL naming it; a neighbour doesn't count" {
+  for c in "94.154.172.43 the Bitwarden CLI worm's C2 server" "138.124.96.160 AmnesiaStealer's C2 server" \
+    "93.88.75.252 ChillyHell's C2 server" "91.92.242.30 the server behind the malicious agent skills"; do
+    CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->%s:443' "${c%% *}")" chk
+    [ "$(field status)" = FAIL ]; [[ "$(field note)" == "a connection to ${c%% *}, ${c#* }"* ]]
+  done
+  CONN="$(printf 'p500\ncnode\nn192.168.1.5:57465->62.60.226.5:443')" chk; [ "$(field status)" = PASS ]
+}
+@test "GD-RT-03 files of the 2025–2026 Mac stealers, backdoors and npm worms → FAIL by family; near names don't count" {
+  R="$FORTKEEP_SYSROOT"
+  for f in "Shai-Hulud $HOME/.truffler-cache/" "GlassWorm $R/tmp/ijewf/" "AMOS $HOME/Library/Application Support/.com.apple.accountsd/" \
+    "Odyssey or AmnesiaStealer $HOME/.botid" "AmnesiaStealer $R/tmp/.tcc_bak.db" "CrashStealer $HOME/.cache/.sys_auth" \
+    "LawfulRAT $HOME/Library/Updates/.kls" "ClickLock $HOME/.cacheb/" "Phexia $R/tmp/rigupdater/" "XCSSET $R/Applications/Terminal.app/" \
+    "XCSSET $HOME/Library/Caches/com.apple.finder/Launchpad.app/" "ChillyHell $HOME/Library/com.apple.qtop/qtop" \
+    "BlueNoroff $HOME/Library/CoreKit/CoreKitAgent" "BlueNoroff $R/Library/Storage/CPU/cpumons" "PasivRobber $R/Library/protect/wsus/bin/" \
+    "malicious Rust crate $HOME/.cargo/registry/src/index.example-1/faster_log-0.1.0/"; do
+    p="/${f#*/}"; fam="${f%% /*}"; mkdir -p "${p%/*}"; [ "${p%/}" != "$p" ] || touch "$p"; p="${p%/}"
+    chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"$(echo "$p" | sed "s|^$HOME|~|") exists (a known $fam file)"* ]]; rm -rf "$p"
+  done
+  mkdir -p "$HOME/Library/Caches/com.apple.finder" "$R/Applications/Safari.app" "$HOME/.cargo/registry/src/index.example-1/log-0.4.0" \
+    "$HOME/.dev-env" "$HOME/Library/Updates" "$HOME/.cache"
+  touch "$HOME/Library/Caches/com.apple.finder/Cache.db" "$HOME/.dev-env/run.sh" "$HOME/.cache/sys_auth"
+  chk; [ "$(field status)" = PASS ]; [ -z "$(field note)" ]
+  touch "$HOME/.dev-env/config.sh"
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.dev-env holds a GitHub Actions runner"* ]]
+}
+@test "GD-RT-03 ~/.dev-utils and ~/.passphrase alone are only noted" {
+  mkdir -p "$HOME/.dev-utils"; : > "$HOME/.passphrase"
+  chk; [ "$(field status)" = PASS ]
+  [ "$(field note)" = "~/.dev-utils exists, a folder name the SANDWORM_MODE worm uses; ~/.passphrase exists, where Phexia keeps your login password" ]
+}
+@test "GD-RT-03 MacSync's and PamStealer's files in ~/Library/Application Support/System → FAIL; the folder alone is only noted" {
+  y="$HOME/Library/Application Support/System"; mkdir -p "$y"; : > "$y/notes.txt"
+  chk; [ "$(field status)" = PASS ]
+  : > "$y/.sysnotif-backup.tgz"
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/Library/Application Support/System holds .sysnotif-backup.tgz"* ]]
+}
+@test "GD-RT-03 s1ngularity's shutdown line in a start-up file → FAIL by line; an alias to shut down doesn't count" {
+  printf 'export A=1\nalias off="sudo shutdown -h now"\n' > "$HOME/.zshrc"
+  chk; [ "$(field status)" = PASS ]
+  printf 'sudo shutdown -h 0\n' >> "$HOME/.zshrc"
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/.zshrc line 3 shuts the Mac down"* ]]
+}
+@test "GD-RT-03 stealer launch items by label pattern → FAIL; Apple labels in any case are counted; near patterns aren't families" {
+  A="$HOME/Library/LaunchAgents"; D="$FORTKEEP_SYSROOT/Library/LaunchDaemons"; mkdir -p "$A" "$D"
+  agent() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>%s</string><key>ProgramArguments</key><array><string>%s</string></array></dict></plist>\n' "$2" "${3:-/usr/bin/true}" > "$1"; }
+  agent "$A/a.plist" com.Apple.short; agent "$A/b.plist" com.APPLE.updater; agent "$D/c.plist" com.example.12345
+  chk; [ "$(field status)" = PASS ]
+  [ "$(field note)" = "2 agent(s) in your own LaunchAgents use an Apple label, as malware does to blend in: worth a look" ]
+  for c in "$A/x.plist com.Apple.abcdefghijklmnop Phexia LaunchAgent" "$D/x.plist com.apple.ReportCrash.agent_1234 AmnesiaStealer LaunchDaemon" \
+    "$D/x.plist com.12345 Odyssey LaunchDaemon" "$A/com.authirity.plist any.label ClickLock LaunchAgent"; do
+    set -- $c; agent "$1" "$2"
+    chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"${1##*/Library/} is $3's $4"* ]]; rm "$1"
+  done
+}
+@test "GD-RT-03 a LaunchAgent that pipes decoded code into osascript → FAIL; running a script file with osascript doesn't count" {
+  A="$HOME/Library/LaunchAgents"; mkdir -p "$A"
+  plist() { printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>com.example.job</string><key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>%s</string></array></dict></plist>\n' "$1" > "$A/job.plist"; }
+  plist '/usr/bin/osascript /opt/example/job.scpt'
+  chk; [ "$(field status)" = PASS ]
+  plist 'echo ZXhhbXBsZQ== | base64 -D | osascript'
+  chk; [ "$(field status)" = FAIL ]; [[ "$(field note)" == "~/Library/LaunchAgents/job.plist runs inline code or a staged loader"* ]]
+}

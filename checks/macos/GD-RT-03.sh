@@ -1,7 +1,7 @@
 #!/bin/bash
 . "$(dirname "$0")/../lib/common.sh"
 ID=GD-RT-03
-# Sources, by numbered section below (checked 2026-11-19; entries marked * checked 2026-11-20, † 2026-12-10):
+# Sources, by numbered section below (checked 2026-11-19; entries marked * checked 2026-11-20, † and ‡ 2026-12-10):
 #   1 the no-terminal REPL loader — https://www.sonatype.com/blog/polinrider-loader-reappears-in-hijacked-npm-packages,
 #     https://www.ox.security/blog/polinrider-returns-hijacked-npm-packages-use-ethereum-blockchain-to-conceal-malware-infrastructure/;
 #     inline code in a long-running process — https://attack.mitre.org/techniques/T1059/;
@@ -52,6 +52,27 @@ ID=GD-RT-03
 #     fake meeting apps — https://any.run/cybersecurity-blog/lazarus-macos-malware-mach-o-man/,
 #     https://www.jamf.com/blog/fake-zoom-installer-delivers-overlord-rat-macos/,
 #     https://www.jamf.com/blog/cloudsyncd-macos-backdoor-fake-zoom-installer/
+#   2, 3, 5, 6 ‡ npm worms and the 2025–2026 Mac stealers and backdoors: Shai-Hulud 2.0 —
+#     https://www.zscaler.com/blogs/security-research/shai-hulud-v2-poses-risk-npm-supply-chain; the Bitwarden CLI
+#     hijack — https://research.jfrog.com/post/bitwarden-cli-hijack/; SANDWORM_MODE —
+#     https://endorlabs.com/learn/sandworm-mode-dissecting-a-multi-stage-npm-supply-chain-attack; s1ngularity —
+#     https://github.com/nrwl/nx/security/advisories/GHSA-cxm3-wv7p-598c; GlassWorm —
+#     https://www.paloaltonetworks.com/blog/security-operations/glassworm-goes-mac-fresh-infrastructure-new-tricks/;
+#     malicious agent skills (ClawHavoc) — https://www.trendaisecurity.com/en-us/resources-insights/trendai-security-blog/malicious-openclaw-skills-used-to-distribute-atomic-macos-stealer;
+#     AMOS — https://unit42.paloaltonetworks.com/atomic-macos-amos-stealer-activity/; Odyssey —
+#     https://www.jamf.com/blog/signed-and-stealing-uncovering-new-insights-on-odyssey-infostealer/,
+#     https://www.cloudsek.com/blog/threat-actors-impersonate-microsoft-teams-to-deliver-odyssey-macos-stealer-via-clickfix;
+#     AmnesiaStealer — https://www.jamf.com/blog/amnesia-stealer-macos-infostealer-clickfix/; CrashStealer —
+#     https://jamf.com/blog/crashstealer-macos-infostealer-analysis/; LawfulRAT — https://www.jamf.com/blog/lawfulrat-macos-rat/;
+#     ClickLock — https://www.group-ib.com/blog/clicklock-stealer-macos-malware/; Phexia —
+#     https://www.withsecure.com/en/resources-hub/w-labs/phexia-macos-malware/; XCSSET —
+#     https://www.microsoft.com/en-us/security/blog/2025/03/11/new-xcsset-malware-adds-new-obfuscation-persistence-techniques-to-infect-xcode-projects/,
+#     https://www.microsoft.com/en-us/security/blog/2025/09/25/xcsset-evolves-again-analyzing-the-latest-updates-to-xcssets-inventory/;
+#     ChillyHell — https://www.jamf.com/blog/chillyhell-a-modular-macos-backdoor/; BlueNoroff's GhostCall and GhostHire —
+#     https://securelist.com/bluenoroff-apt-campaigns-ghostcall-and-ghosthire/; PamStealer —
+#     https://www.jamf.com/blog/pamstealer-wavel-macos-infostealer/; PasivRobber — https://www.iru.com/threats/pasivrobber;
+#     the malicious Rust crates — https://socket.dev/blog/malicious-rust-crate-evm-units-serves-cross-platform-payloads,
+#     https://blog.rust-lang.org/2025/09/24/crates.io-malicious-crates-fasterlog-and-asyncprintln
 #   7 * editor and app start-up files patched by PolinRider's second stage, its tags and its tab-padded payload —
 #     https://blog.greenflagged.dev/posts/2026-11-03-adminide-stack-eth-dead-drop/, https://blog.gitguardian.com/ghostaction-x-polinrider/
 # The PolinRider / BeaverTail pack's C2 addresses (the Nov 2026 hijacked-npm loader's and the accurasofthire loader's
@@ -137,6 +158,13 @@ for ip in $(lsof -nP -iTCP -sTCP:ESTABLISHED -Fn 2>/dev/null | awk -F'->' '/^n/ 
     172.86.113.102|144.172.114.220) hit "a connection to $ip, the Mach-O Man fake meeting app's C2 server" ;;
     188.227.196.252|188.227.197.136|83.136.210.180|83.136.208.246|83.136.209.22|83.136.208.48|104.145.210.107)
       hit "a connection to $ip, a known Sapphire Sleet C2 server" ;;
+    94.154.172.43) hit "a connection to $ip, the Bitwarden CLI worm's C2 server" ;;
+    91.92.242.30) hit "a connection to $ip, the server behind the malicious agent skills (ClawHavoc)" ;;
+    45.146.130.131) hit "a connection to $ip, Odyssey's C2 server" ;;
+    138.124.70.84|138.124.96.160) hit "a connection to $ip, AmnesiaStealer's C2 server" ;;
+    179.43.166.242) hit "a connection to $ip, CrashStealer's C2 server" ;;
+    62.60.226.50) hit "a connection to $ip, Phexia's C2 server" ;;
+    93.88.75.252|148.72.172.53) hit "a connection to $ip, ChillyHell's C2 server" ;;
   esac
 done
 
@@ -175,7 +203,38 @@ for a in "$(fortkeep_path /Applications)" "$HOME/Applications" "$v"; do
   # OtterCookie's trojanized copies of real apps hide their program as .macos; no real app names it so.
   for x in "$a"/*.app/Contents/MacOS/.macos; do there "$x" && hit "$(fortkeep_tilde "${x%/Contents/*}") runs a hidden .macos program, as OtterCookie's trojanized apps do"; done
 done
+# npm worms and the 2025–2026 Mac stealers and backdoors.
+T="$(fortkeep_path /tmp)"; A="$(fortkeep_path /Applications)"
+bd Shai-Hulud "$HOME/.truffler-cache"
+[ -f "$HOME/.dev-env/config.sh" ] && [ -f "$HOME/.dev-env/run.sh" ] && pub "$HOME/.dev-env" \
+  && hit "$(fortkeep_tilde "$HOME/.dev-env") holds a GitHub Actions runner, as the Shai-Hulud worm installs"
+bd GlassWorm "$T/ijewf"
+bd AMOS "$S/.com.apple.accountsd" "$S/.com.apple.metadata.mds"
+bd "Odyssey or AmnesiaStealer" "$HOME/.botid"
+bd AmnesiaStealer "$HOME/.local/share/.stream" "$T/.snap_read" "$T/.snap_tcc" "$T/.tcc_mod.db" "$T/.tcc_bak.db"
+bd CrashStealer "$HOME/Library/Caches/com.apple.crashreporter/CrashReporter.app" "$HOME/.cache/com.apple.crashreporter" \
+  "$HOME/.cache/.sys_auth" "$T/.CrashReporter"
+bd LawfulRAT "$S/com.apple.updateservice" "$HOME/Library/Updates/.kls" "$HOME/Library/Updates/.klh.lock"
+bd ClickLock "$HOME/.cacheb" "$S/iCloudsync"
+bd Phexia "$T/rigupdater" "$T/applecomlistupdate"
+# XCSSET's fake Launchpad and its copies of system apps, which really live in /System/Applications or CoreServices.
+bd XCSSET "$A/Reminders.app" "$A/Terminal.app" "$A/Finder.app" "$A/SimulatorTrampoline.app" "$T/System Settings.app" \
+  "$HOME/Library/Caches/com.apple.finder/"*.app
+bd ChillyHell "$HOME/Library/com.apple.qtop/qtop"
+bd BlueNoroff "$HOME/Library/CoreKit/CoreKitAgent" "$S/Google LLC/GoogIe LLC" "$HOME/Library/Assistant/SafariUpdate" \
+  "$HOME/Library/Assistant/CustomVocabulary/com.applet.safari" "$L/Graphics/com.applet.safari" "$HOME/Library/Google/Chrome Update" \
+  "$HOME/Library/Logs/keybagd_events.log" "$L/Application Support/Logitechs" "$L/Storage/CPU/cpumons" "$L/Google/Cache/.startup" \
+  "$L/Application Support/loginitems/onedrive/com.onedrive.updater" "$L/Scripts/Folder Actions/Check.plist"
+bd PasivRobber "$L/protect/wsus/bin"
+bd "malicious Rust crate" "$HOME/.cargo/registry/src/"*/evm-units-* "$HOME/.cargo/registry/src/"*/uniswap-utils-* \
+  "$HOME/.cargo/registry/src/"*/faster_log-* "$HOME/.cargo/registry/src/"*/async_println-*
 # Names common enough to be someone's own: only noted, or a hit only with what the malware writes in them.
+there "$HOME/.dev-utils" && seen "$(fortkeep_tilde "$HOME/.dev-utils") exists, a folder name the SANDWORM_MODE worm uses"
+there "$HOME/.passphrase" && seen "$(fortkeep_tilde "$HOME/.passphrase") exists, where Phexia keeps your login password"
+y="$HOME/Library/Application Support/System"
+for f in .repair-run .sysnotif-backup.tgz .githooks Finder.app; do
+  there "$y/$f" && { hit "$(fortkeep_tilde "$y") holds $f, as MacSync and PamStealer leave"; break; }
+done
 there "$HOME/Library/Application Support/System" && seen "$(fortkeep_tilde "$HOME/Library/Application Support/System") exists: macOS makes no such folder, MacSync does"
 there "$HOME/.mainhelper" && seen "$(fortkeep_tilde "$HOME/.mainhelper") exists, a file name the AMOS backdoor uses"
 a="$HOME/.agent"
@@ -265,6 +324,7 @@ for f in .zshrc .zshenv .zprofile .zlogin .bashrc .bash_profile .profile .npmrc 
   { pub "$f" && [ -f "$f" ]; } || continue
   while IFS=: read -r n _; do hit "$(fortkeep_tilde "$f") line $n starts the Miasma worm's auto-update block"; done < <(grep -nF -e "$miasma" "$f" 2>/dev/null)
   while IFS=: read -r n _; do hit "$(fortkeep_tilde "$f") line $n runs MacSync's .repair-run script"; done < <(grep -nF -e .repair-run "$f" 2>/dev/null)
+  while IFS=: read -r n _; do hit "$(fortkeep_tilde "$f") line $n shuts the Mac down, as the s1ngularity worm adds"; done < <(grep -nF -e 'sudo shutdown -h 0' "$f" 2>/dev/null)
   lines="$(grep -nE "$fetch_run|$decode_run|$inline" "$f" 2>/dev/null | grep -vE '^[0-9]+:[[:space:]]*#')"
   while IFS= read -r n; do
     [ -n "$n" ] && hit "$(fortkeep_tilde "$f") line $n runs downloaded or decoded code at start-up"
@@ -294,7 +354,8 @@ fi
 sus() {  # reads commands, one per line; prints the number of each that runs inline code or a staged loader
   FORTKEEP_TMPS="$tmps" /usr/bin/perl -ne '
     BEGIN { our $re = join "|", (map { quotemeta($_) . q{/\.(npm|pip)\b} } grep { length } split /\n/, $ENV{FORTKEEP_TMPS}), q{/\.node_modules?\b} }
-    our $re; print "$.\n" if "$_ " =~ /(node|python[0-9.]*)\s+-[ce]\s/i || /$re/'
+    our $re; print "$.\n" if "$_ " =~ /(node|python[0-9.]*)\s+-[ce]\s/i || /$re/
+      || /base64\s+(-d|-D|--decode)\b[^|]*\|\s*(sudo\s+)?(osascript|(ba|z|da)?sh)\b/ || /osascript\s+-e\b.*\b(curl|wget)\b/'
 }
 if ct="$(crontab -l 2>/dev/null)"; then
   body="$(printf '%s\n' "$ct" | sed 's/^[[:space:]]*#.*//')"
@@ -315,6 +376,14 @@ lfam() {  # NAME — the family whose LaunchAgent or LaunchDaemon has this label
     com.apple.system.updater) echo UNC1069 ;;
     com.telegram2.update.agent) echo BlueNoroff ;;
     com.user.syshelper) echo "the trojanized Deep-Live-Cam" ;;
+    com.apple.crashreporter.helper) echo CrashStealer ;;
+    com.apple.updateservice|com.apple.updateservice.repair) echo LawfulRAT ;;
+    com.authirity|com.chromer) echo ClickLock ;;
+    com.apple.qtop) echo ChillyHell ;;
+    com.applet.safari|com.apple.updatecheck) echo BlueNoroff ;;
+    com.apple.goed) echo PasivRobber ;;
+    *) local r1='^com\.apple\.ReportCrash\.agent_[0-9]+$' r2='^com\.Apple\.[a-z]{16}$' r3='^com\.[0-9]+$'
+       if [[ $1 =~ $r1 ]]; then echo AmnesiaStealer; elif [[ $1 =~ $r2 ]]; then echo Phexia; elif [[ $1 =~ $r3 ]]; then echo Odyssey; fi ;;
   esac
 }
 apple=0
@@ -327,9 +396,9 @@ for d in "$HOME/Library/LaunchAgents" "$(fortkeep_path /Library/LaunchAgents)" "
     l="$(plutil -extract Label raw -o - "$p" 2>/dev/null)"; b="${p##*/}"
     f="$(lfam "$l")"; [ -n "$f" ] || f="$(lfam "${b%.plist}")"
     if [ -n "$f" ]; then k="${d##*/}"; hit "$(fortkeep_tilde "$p") is $f's ${k%s}"; continue; fi
-    case "$l" in
+    case "$(printf '%s' "$l" | tr '[:upper:]' '[:lower:]')" in
       # Old iCloud/MobileMe and Contacts sync agents that macOS itself left here; their names can hold an Apple ID.
-      com.apple.CSConfigDotMacCert-*|com.apple.AddressBook.ScheduledSync.*) ;;
+      com.apple.csconfigdotmaccert-*|com.apple.addressbook.scheduledsync.*) ;;
       # Malware borrows Apple's prefix to blend in. Counted, not named: a file name here can identify the person.
       com.apple.*) [ "$d" != "$HOME/Library/LaunchAgents" ] || apple=$((apple + 1)) ;;
     esac

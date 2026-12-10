@@ -9,6 +9,10 @@ What changed in each release, for someone deciding whether to update. Each
   items and servers of InvisibleFerret, the fake camera fix that fake interviewers ask for, OtterCookie's trojanized
   apps, the backdoors installed after deepfake Zoom calls, fake Zoom and OneDrive installers, and the trojanized
   Deep-Live-Cam face-swap app.
+- **It also knows the 2025–2026 Mac stealers and npm worms:** AMOS's newer builds, Odyssey, AmnesiaStealer,
+  CrashStealer, LawfulRAT, ClickLock, Phexia, XCSSET, ChillyHell, BlueNoroff's GhostCall, the Shai-Hulud and
+  s1ngularity worms, and the malicious Rust crates. A start-up item that pipes decoded code into `osascript` now
+  fails, and Apple-looking labels are counted whatever their capitals.
 
 ## 0.1.6
 
