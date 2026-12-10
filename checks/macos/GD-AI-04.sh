@@ -142,7 +142,8 @@ if ! out="$(files | /usr/bin/perl -e '
       my @why;
       push @why, "Unicode tag characters" if $l =~ /[\x{E0000}-\x{E007F}]/;
       push @why, "a run of variation selectors" if $l =~ /[\x{FE00}-\x{FE0F}\x{E0100}-\x{E01EF}]{10}/;
-      push @why, "a zero-width or text-direction character" if $l =~ /[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}]/;
+      # U+200C, U+200E and U+200F are ordinary in Persian, Arabic and Hebrew text, so they do not count.
+      push @why, "a zero-width or text-direction character" if $l =~ /[\x{200B}\x{200D}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}]/;
       print "H\t$p line $i: invisible text (" . join(", ", @why) . ")\n" if @why;
     }
   }
