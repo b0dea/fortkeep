@@ -203,7 +203,8 @@ EXEC_RULES = [  # code that fetches or runs code, by rule, so a sweep can say wh
 # XCSSET puts code that fetches or decodes its next stage and runs it in an Xcode project, as a shell build phase, a
 # build rule's script or a build setting (TARGET_DEVICE_FAMILY): every quoted value is read. Shell phases are normal.
 PHASE_RULES = ('download piped into a shell', 'download run by a shell', 'decoded code piped into a shell')
-PBX_STRING = re.compile(r'"((?:\\.|[^"\\])*)"')
+# An unclosed string runs to the end, so no match fails and rescans (quadratic on a long run of \").
+PBX_STRING = re.compile(r'"((?:\\[\s\S]|[^"\\])*)(?:"|\\?\Z)')
 
 def build_phase_rule(text):
     """The rule a quoted value in a project.pbxproj matches, else None."""
@@ -437,8 +438,8 @@ TOML_CMD = re.compile(r'(?m)^[ \t]*command[ \t]*=[ \t]*(%s)' % TOML_STR)
 TOML_ARGS = re.compile(r'(?m)^[ \t]*args[ \t]*=[ \t]*\[((?:%s|[\s,]|#[^\n]*\n)*)\]' % TOML_STR)
 
 # VS Code and Gemini read JSON with comments and trailing commas: strings stay, comments and those commas go. An
-# unclosed comment runs to the end, so no match fails and rescans.
-JSONC = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?(?:\*/|$)|,(?=\s*[}\]])')
+# unclosed comment or string runs to the end, so no match fails and rescans.
+JSONC = re.compile(r'"(?:\\[\s\S]|[^"\\])*(?:"|\\?\Z)|//[^\n]*|/\*[\s\S]*?(?:\*/|$)|,(?=\s*[}\]])')
 # For a file that doesn't parse as JSON (TOML, or broken JSON an agent may still read).
 HOOKS_OFF = re.compile(r'''\bdisableAllHooks["']?\s*[:=]\s*true\b''')
 
