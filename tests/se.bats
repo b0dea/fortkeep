@@ -334,24 +334,24 @@ sock() { /usr/bin/python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).b
   [[ "$(field note)" == *"~/.netrc: password"* ]]; [[ "$(field note)" == *"~/.pypirc: password"* ]]; [[ "$(field note)" == *"~/.cargo/credentials.toml: token"* ]]
   [[ "$output" != *s3cretvalue* ]]
 }
-@test "BL-SE-09 docker auth with no credential store → FAIL; with credsStore or a helper for that registry → PASS" {
+@test "BL-SE-09 docker auth is a stored login even with a credential store set (it is never removed); empty entries with a store → PASS" {
   mkdir -p "$HOME/.docker"
   printf '{"auths":{"r.example":{"auth":"czNjcmV0"},"s.example":{}}}\n' > "$HOME/.docker/config.json"
   chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.docker/config.json: auth (1 login(s))"* ]]; [[ "$output" != *czNjcmV0* ]]
   printf '{"auths":{"r.example":{"auth":"czNjcmV0"}},"credsStore":"osxkeychain"}\n' > "$HOME/.docker/config.json"
-  chk BL-SE-09; [ "$(field status)" = PASS ]
-  printf '{"auths":{"r.example":{"auth":"czNjcmV0"}},"credHelpers":{"r.example":"osxkeychain"}}\n' > "$HOME/.docker/config.json"
+  chk BL-SE-09; [ "$(field status)" = FAIL ]
+  printf '{"auths":{"r.example":{}},"credsStore":"osxkeychain"}\n' > "$HOME/.docker/config.json"
   chk BL-SE-09; [ "$(field status)" = PASS ]
 }
-@test "BL-SE-09 an unreadable file or broken docker config is a note, a private folder is never read" {
+@test "BL-SE-09 an unreadable file or broken docker config is an ERROR (FAIL if a credential was found), a private folder is never read" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"
   printf '_authToken=s3cretvalue\n' > "$HOME/.npmrc"; chmod 000 "$HOME/.npmrc"
   chk BL-SE-09; chmod 600 "$HOME/.npmrc"
-  [ "$(field status)" = PASS ]; [[ "$(field note)" == *"~/.npmrc couldn't be read"* ]]
-  mkdir -p "$HOME/.docker"; printf 'not json\n' > "$HOME/.docker/config.json"
-  chk BL-SE-09; [[ "$(field note)" == *"config.json couldn't be parsed"* ]]
+  [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"Could not read: ~/.npmrc"* ]]
+  rm "$HOME/.npmrc"; mkdir -p "$HOME/.docker"; printf 'not json\n' > "$HOME/.docker/config.json"
+  chk BL-SE-09; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"~/.docker/config.json"* ]]
   echo '~/.docker' > "$FORTKEEP_PRIVATE_PATHS"; printf '_authToken=s3cretvalue\n' > "$HOME/.npmrc"
   chk BL-SE-09; [ "$(field status)" = FAIL ]; [[ "$(field note)" != *docker* ]]
-  echo '~/.npmrc' > "$FORTKEEP_PRIVATE_PATHS"
+  rm "$HOME/.docker/config.json"; echo '~/.npmrc' > "$FORTKEEP_PRIVATE_PATHS"
   chk BL-SE-09; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"private folder was excluded"* ]]
 }
