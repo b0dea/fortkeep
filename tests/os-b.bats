@@ -134,14 +134,17 @@ touch_id_mac() {  # an administrator on a Mac with a Touch ID sensor, unless GRO
   chk BL-OS-06; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"could not read"* ]]
 }
 
-fda_head() {  # $1 = "open" (readable) or "denied"; the check's one-byte read of a protected file
-  case "$1" in
-    open) stub head 'exit 0' ;;
-    denied) stub head 'echo "head: $2: Operation not permitted" >&2; exit 1' ;;
-    missing) stub head 'echo "head: $2: No such file or directory" >&2; exit 1' ;;
-    killed) stub head 'kill -KILL $$' ;;
-  esac
+fda_probe() {  # one-byte read of Bookmarks.plist ($1), listings of Mail ($2) and Messages ($3): open, denied, missing or killed
+  local body='case "${!#}" in */Bookmarks.plist) r='"$1"' ;; */Mail) r='"$2"' ;; *) r='"$3"' ;; esac
+  case "$r" in
+    open) exit 0 ;;
+    denied) echo "x: ${!#}: Operation not permitted" >&2; exit 1 ;;
+    killed) kill -KILL $$ ;;
+    *) echo "x: ${!#}: No such file or directory" >&2; exit 1 ;;
+  esac'
+  stub head "$body"; stub ls "$body"
 }
+fda_head() { fda_probe "$1" "$1" "$1"; }  # all three probes answer the same
 fda_term() { fake_ps; cp "$BATS_TEST_TMPDIR/bin/fakeps" "$BATS_TEST_TMPDIR/bin/ps"; }
 
 @test "BL-OS-10 protected file readable → FAIL naming the terminal app, not its path" {
@@ -153,26 +156,17 @@ fda_term() { fake_ps; cp "$BATS_TEST_TMPDIR/bin/fakeps" "$BATS_TEST_TMPDIR/bin/p
   fda_head denied; fda_term
   chk BL-OS-10; [ "$(field status)" = PASS ]
 }
-# Per-file answers: the user's TCC.db ($1), the system's ($2), Safari's bookmarks ($3); each missing, denied or open.
-fda_files() {
-  stub head 'case "$2" in
-    "$HOME/Library/Application Support/com.apple.TCC/"*) r='"$1"' ;;
-    "$FORTKEEP_SYSROOT"/*) r='"$2"' ;;
-    *) r='"$3"' ;;
-  esac
-  case "$r" in
-    open) exit 0 ;;
-    denied) echo "head: $2: Operation not permitted" >&2; exit 1 ;;
-    *) echo "head: $2: No such file or directory" >&2; exit 1 ;;
-  esac'
-}
-@test "BL-OS-10 first file missing, second readable → FAIL (the second decides)" {
-  fda_files missing open denied; fda_term
+@test "BL-OS-10 first probe denied, a later one readable → FAIL (any readable probe decides)" {
+  fda_probe denied denied open; fda_term
   chk BL-OS-10; [ "$(field status)" = FAIL ]
 }
-@test "BL-OS-10 first two files missing, third readable → FAIL (the third decides)" {
-  fda_files missing missing open; fda_term
-  chk BL-OS-10; [ "$(field status)" = FAIL ]
+@test "BL-OS-10 missing probes are skipped, the rest denied → PASS" {
+  fda_probe missing denied missing; fda_term
+  chk BL-OS-10; [ "$(field status)" = PASS ]
+}
+@test "BL-OS-10 an unexpected error on one probe, none readable → ERROR, never PASS" {
+  stub head 'echo "head: weird failure" >&2; exit 1'; stub ls 'echo "ls: ${!#}: Operation not permitted" >&2; exit 1'; fda_term
+  chk BL-OS-10; [ "$(field status)" = ERROR ]
 }
 @test "BL-OS-10 no protected file can be found → ERROR" {
   fda_head missing; fda_term
@@ -183,7 +177,7 @@ fda_files() {
   chk BL-OS-10; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"signal KILL"* ]]
 }
 @test "BL-OS-10 weekly run → NA without reading anything" {
-  stub head 'echo called > "$BATS_TEST_TMPDIR/head-called"; exit 0'
+  stub head 'echo called > "$BATS_TEST_TMPDIR/head-called"; exit 0'; stub ls 'echo called > "$BATS_TEST_TMPDIR/head-called"; exit 0'
   FORTKEEP_WEEKLY_RUN=1 chk BL-OS-10; [ "$(field status)" = NA ]
   [ ! -e "$BATS_TEST_TMPDIR/head-called" ]
 }

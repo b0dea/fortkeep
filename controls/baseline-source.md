@@ -19,7 +19,7 @@ a repo, installs or runs something it should not. Everything below is layered ag
 
 ---
 
-## 1. The OS itself (all free, all MUST)
+## 1. The OS itself (all free, MUST unless marked)
 
 | Setting | Where | Why |
 |---|---|---|
