@@ -27,6 +27,9 @@ What changed in each release, for someone deciding whether to update. Each
   `.yarnrc.yml`, stored git credentials or `credential.helper store`, a `.netrc` password, a Docker login left in
   `config.json`, a `.pypirc` password or a Cargo token. The npm worms read these first; only the file and key name are
   shown.
+- **New check: the app running your agents has no Full Disk Access (BL-OS-10).** Agents, install scripts and
+  MCP servers inherit the terminal's access, and stealers such as AmnesiaStealer need it to read your private data.
+  The check reads one byte of protected files and names the app; the weekly run skips it.
 
 ## 0.1.6
 

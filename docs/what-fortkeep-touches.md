@@ -29,6 +29,8 @@ looks at. In short:
 - **Coding agents' settings:** Claude Code (`~/.claude`, `~/.claude.json`'s MCP servers, the managed settings in
   `/Library/Application Support/ClaudeCode`), Codex (`~/.codex`, `/etc/codex/requirements.toml`), OpenCode, Zed,
   Cursor and the VS Code family's settings. The guards are sent test commands; nothing they would run is run.
+- **Full Disk Access (BL-OS-10):** the first byte of Safari's bookmarks and a listing of the `~/Library/Mail` and
+  `~/Library/Messages` folders, only to learn whether the app running the check can open them. Nothing is kept or shown.
 - **Browsers:** each Chrome-family and Firefox profile's settings file, its extension list, and the number of
   passwords saved in it (a count; no password is opened).
 - **Folders that may hold leaked keys or cloned repos:** the top of your home folder, and `~/Desktop`,

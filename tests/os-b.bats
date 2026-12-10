@@ -133,3 +133,51 @@ touch_id_mac() {  # an administrator on a Mac with a Touch ID sensor, unless GRO
   stub defaults 'echo "Could not read domain" >&2; exit 1'
   chk BL-OS-06; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"could not read"* ]]
 }
+
+fda_probe() {  # one-byte read of Bookmarks.plist ($1), listings of Mail ($2) and Messages ($3): open, denied, missing or killed
+  local body='case "${!#}" in */Bookmarks.plist) r='"$1"' ;; */Mail) r='"$2"' ;; *) r='"$3"' ;; esac
+  case "$r" in
+    open) exit 0 ;;
+    denied) echo "x: ${!#}: Operation not permitted" >&2; exit 1 ;;
+    killed) kill -KILL $$ ;;
+    *) echo "x: ${!#}: No such file or directory" >&2; exit 1 ;;
+  esac'
+  stub head "$body"; stub ls "$body"
+}
+fda_head() { fda_probe "$1" "$1" "$1"; }  # all three probes answer the same
+fda_term() { fake_ps; cp "$BATS_TEST_TMPDIR/bin/fakeps" "$BATS_TEST_TMPDIR/bin/ps"; }
+
+@test "BL-OS-10 protected file readable → FAIL naming the terminal app, not its path" {
+  fda_head open; fda_term; export FAKE_TERM="/Applications/Ghostty.app/Contents/MacOS/ghostty"
+  chk BL-OS-10; [ "$(field status)" = FAIL ]
+  [[ "$(field evidence)" == "Ghostty has Full Disk Access" ]]
+}
+@test "BL-OS-10 operation not permitted → PASS" {
+  fda_head denied; fda_term
+  chk BL-OS-10; [ "$(field status)" = PASS ]
+}
+@test "BL-OS-10 first probe denied, a later one readable → FAIL (any readable probe decides)" {
+  fda_probe denied denied open; fda_term
+  chk BL-OS-10; [ "$(field status)" = FAIL ]
+}
+@test "BL-OS-10 missing probes are skipped, the rest denied → PASS" {
+  fda_probe missing denied missing; fda_term
+  chk BL-OS-10; [ "$(field status)" = PASS ]
+}
+@test "BL-OS-10 an unexpected error on one probe, none readable → ERROR, never PASS" {
+  stub head 'echo "head: weird failure" >&2; exit 1'; stub ls 'echo "ls: ${!#}: Operation not permitted" >&2; exit 1'; fda_term
+  chk BL-OS-10; [ "$(field status)" = ERROR ]
+}
+@test "BL-OS-10 no protected file can be found → ERROR" {
+  fda_head missing; fda_term
+  chk BL-OS-10; [ "$(field status)" = ERROR ]
+}
+@test "BL-OS-10 read killed from outside → ERROR, never PASS" {
+  fda_head killed; fda_term
+  chk BL-OS-10; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"signal KILL"* ]]
+}
+@test "BL-OS-10 weekly run → NA without reading anything" {
+  stub head 'echo called > "$BATS_TEST_TMPDIR/head-called"; exit 0'; stub ls 'echo called > "$BATS_TEST_TMPDIR/head-called"; exit 0'
+  FORTKEEP_WEEKLY_RUN=1 chk BL-OS-10; [ "$(field status)" = NA ]
+  [ ! -e "$BATS_TEST_TMPDIR/head-called" ]
+}
