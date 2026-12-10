@@ -875,6 +875,19 @@
     "timeout": 30
   },
   {
+    "id": "GD-AI-04",
+    "title": "Installed agent skills and plugins carry no download-and-run steps",
+    "layer": "gold",
+    "level": "SHOULD",
+    "check": "checks/macos/GD-AI-04.sh",
+    "fix": null,
+    "fix_needs_admin": false,
+    "risk": "low",
+    "alternatives": [],
+    "teach": "teach/GD-AI-04.md",
+    "timeout": 120
+  },
+  {
     "id": "OV-ME-01",
     "title": "Endpoint protection installed (healthy, where its health can be read)",
     "layer": "overlay:managed-endpoint",

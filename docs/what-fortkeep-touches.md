@@ -32,6 +32,9 @@ looks at. In short:
   GD-AI-03 also reads the MCP servers, hooks and API base URLs in Claude Desktop, Cursor, Windsurf, Gemini CLI, Kiro
   and Continue's config files and in each `~/.claude-<name>` folder a second Claude account uses, and reports only
   file, server and setting names.
+  GD-AI-04 reads the `SKILL.md` and script files of installed agent skills (`~/.agents/skills`, each Claude Code config
+  folder's `skills`, `~/.codex/skills`, `~/.openclaw/skills`, `~/.cursor/skills`) and Claude Code's plugin cache and
+  marketplaces, reporting a file and line number, never the line.
 - **Full Disk Access (BL-OS-10):** the first byte of Safari's bookmarks and a listing of the `~/Library/Mail` and
   `~/Library/Messages` folders, only to learn whether the app running the check can open them. Nothing is kept or shown.
 - **Browsers:** each Chrome-family and Firefox profile's settings file, its extension list, and the number of
