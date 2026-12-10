@@ -16,10 +16,19 @@ if air="$(defaults -currentHost read com.apple.controlcenter AirplayReceiverEnab
 else
   if fortkeep_defaults_unset "$air"; then air=1; else air=unknown; undecided="${undecided:+$undecided; }could not read AirPlay Receiver setting"; fi
 fi
-names=""
+# Remote Login that takes only SSH keys is a door with a lock, and people need it to reach their Mac. sshd -G prints
+# the settings in force without root; when it can't, or a password still gets you in, Remote Login counts as open.
+ssh_keys_only() {
+  local c; c="$(sshd -G 2>/dev/null)" || return 1
+  printf '%s\n' "$c" | awk '{ k = tolower($1); v = tolower($2) } k == "passwordauthentication" { p = v } k == "kbdinteractiveauthentication" { i = v }
+    END { exit !(p == "no" && i == "no") }'
+}
+names=""; ssh_note=""
 for p in $listening; do
   case $p in
-    22) n="Remote Login" ;; 3283|5900) n="Screen Sharing / Remote Management" ;; 445|548) n="File Sharing" ;;
+    22) if ssh_keys_only; then ssh_note="Remote Login is on and takes SSH keys only, no passwords"; continue; fi
+        n="Remote Login (or make it keys-only: PasswordAuthentication no and KbdInteractiveAuthentication no in /etc/ssh/sshd_config.d/)" ;;
+    3283|5900) n="Screen Sharing / Remote Management" ;; 445|548) n="File Sharing" ;;
   esac
   case "$names" in *"$n"*) ;; *) names="$names, $n" ;; esac
 done
@@ -31,4 +40,4 @@ ev="sharing ports listening:$lp; AirPlay Receiver: $as"
 # A sharing service found on is a FAIL even when the other half couldn't be read.
 if [ -n "$names" ]; then fortkeep_result "$ID" FAIL "$ev" "Turn off: $names (System Settings → General → Sharing, and General → AirDrop & Handoff)${undecided:+. Undecided: $undecided}"
 elif [ -n "$undecided" ]; then fortkeep_result "$ID" ERROR "$undecided" "$ev"
-else fortkeep_result "$ID" PASS "$ev"; fi
+else fortkeep_result "$ID" PASS "$ev" "$ssh_note"; fi

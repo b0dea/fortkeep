@@ -5,6 +5,8 @@ daily, clone repos you did not write, and let AI coding agents run commands. Tho
 how developer machines get owned today, and most of the defences below are free.
 
 Legend: **MUST** do this week · **SHOULD** do this month · **NICE** when you get to it · **$** costs money.
+A MUST is a setting that directly blocks a common attack, that an ordinary developer has no reason to leave off,
+and that is free and quick. A habit, a stronger second step or anything a company's set-up can prevent is a SHOULD.
 
 ---
 
@@ -27,10 +29,11 @@ a repo, installs or runs something it should not. Everything below is layered ag
 | Firewall on + stealth mode | Privacy & Security → Firewall | Nothing on the LAN can probe you |
 | Gatekeeper left on, never `spctl --master-disable` | default | Blocks unsigned downloads |
 | Automatic updates on, including security responses | General → Software Update | Most macOS exploits in the wild are already patched |
-| AirPlay Receiver, Remote Login, Remote Management, File Sharing: off | General → AirDrop & Handoff / Sharing | Listening services you don't use |
-| Screen lock immediately, Touch ID for sudo | Lock Screen / `/etc/pam.d/sudo_local` | |
+| AirPlay Receiver, Remote Management, File Sharing: off. Remote Login off, or SSH keys only (`PasswordAuthentication no`, `KbdInteractiveAuthentication no`) | General → AirDrop & Handoff / Sharing, `/etc/ssh/sshd_config.d/` | Listening services you don't use; a Remote Login you do use must not take a password |
+| Screen lock immediately | Lock Screen | |
+| (SHOULD) Touch ID for sudo | `/etc/pam.d/sudo_local` | You type your password less often, so a fake password prompt stands out |
 | Browser password manager off, a password manager on (1Password, Bitwarden or Apple Passwords) | each browser | Stealers read browser stores from disk; they cannot read a locked vault |
-| Remote-access tools you don't actively use (TeamViewer, AnyDesk, RustDesk) uninstalled with the vendor uninstaller | Terminal | They leave authorization plugins and privileged helpers behind — root-level persistence you'll see in every KnockKnock run |
+| (SHOULD) Remote-access tools you don't actively use (TeamViewer, AnyDesk, RustDesk) uninstalled with the vendor uninstaller | Terminal | They leave authorization plugins and privileged helpers behind — root-level persistence you'll see in every KnockKnock run |
 | (SHOULD) Full Disk Access off for the terminal and apps that run your agents; grant it only to a dedicated app such as KnockKnock | Privacy & Security → Full Disk Access | Agents and install scripts inherit it, and AmnesiaStealer's snapshot read of Safari data and the TCC database works only with it ([Jamf](https://www.jamf.com/blog/amnesia-stealer-macos-infostealer-clickfix/)) |
 
 Check them in one go: `csrutil status`, `fdesetup isactive`, `spctl --status`,
@@ -72,7 +75,7 @@ To install something genuinely fresh, lower the gate for that one command in you
 
 **SHOULD:** `pnpm` and `bun` block install scripts by default; keep that. Don't set
 `ignore-scripts=true` globally for npm unless you know your native deps (esbuild, sharp, prisma,
-electron) and are ready to `npm rebuild` them. **SHOULD:** use `corepack` for pnpm/yarn so each
+electron) and are ready to `npm rebuild` them. **NICE:** use `corepack` for pnpm/yarn so each
 repo's pinned version is used. **NICE:** Safe Chain does not cover `cargo`, `go install`, `gem`,
 `brew`, `deno` — use `cargo install --locked`, pin Homebrew formulae, and treat those as unscanned.
 
@@ -102,7 +105,7 @@ for PolinRider lives at [OpenSourceMalware/PolinRider](https://github.com/OpenSo
 **MUST:** never run an interview take-home, a "demo project" from a recruiter, or a random GitHub
 project on your main user account. Use a VM or container (§8).
 
-**SHOULD:** `git config --global push.default simple`, no `--force` aliases, branch protection
+**NICE:** `git config --global push.default simple`, no `--force` aliases; **SHOULD:** branch protection
 with "no force push" on every repo you own. PolinRider spreads by rewriting a repo's newest commit, keeping its
 author, date and message, and force-pushing it to every repo the infected developer can push to; disallowing
 force-push defeats the technique, not just the signature.
@@ -157,7 +160,7 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
 | Tool | Cost | Tier | What it adds |
 |---|---|---|---|
 | [BlockBlock](https://objective-see.org/products/blockblock.html) | free (donate) | **MUST** | Alerts the moment anything installs persistence (LaunchAgents, login items, cron). Enable Notarization, Block Scripts and ClickFix paste protection with heuristics. |
-| [KnockKnock](https://objective-see.org/products/knockknock.html) | free | **MUST** | On-demand audit of ~20 autostart locations. Run weekly, diff against last week. Grant it Full Disk Access, and from launchd launch it as `open -n -W -a KnockKnock --stdout out.json --args -whosthere -skipVT` so TCC attributes the scan to the app, not to your script's shell. First-run dialog: leave "Include macOS components" and "Start at Login" off, keep update checks on. |
+| [KnockKnock](https://objective-see.org/products/knockknock.html) | free | **SHOULD** | On-demand audit of ~20 autostart locations. Run weekly, diff against last week. Grant it Full Disk Access, and from launchd launch it as `open -n -W -a KnockKnock --stdout out.json --args -whosthere -skipVT` so TCC attributes the scan to the app, not to your script's shell. First-run dialog: leave "Include macOS components" and "Start at Login" off, keep update checks on. |
 | [Little Snitch](https://obdev.at/products/littlesnitch/) | $ ~€59 | **SHOULD** | Outbound firewall. Enable the URLhaus / HaGeZi / NoCoin blocklists; add deny rules for known C2 domains and the blockchain "dead-drop" APIs malware uses to fetch its next stage. Honest caveat: if your terminal and editor have allow-any rules, it will not stop a script from phoning home. |
 | [LuLu](https://objective-see.org/products/lulu.html) | free | alternative | If you don't buy Little Snitch. |
 | [Micro Snitch](https://obdev.at/products/microsnitch/) / [OverSight](https://objective-see.org/products/oversight.html) | $5 / free | NICE | Mic and camera use. |
@@ -168,11 +171,13 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
 
 ## 6. Secrets: assume the payload runs, make it find nothing
 
-- **MUST:** keep SSH keys in a protected SSH agent: [1Password](https://1password.com/)'s ($), free
+- **MUST:** every SSH key file has a passphrase: `ssh-keygen -p -f ~/.ssh/<key>`. A stealer that copies `~/.ssh`
+  then gets nothing it can use straight away.
+- **SHOULD:** keep SSH keys in a protected SSH agent: [1Password](https://1password.com/)'s ($), free
   [Secretive](https://github.com/maxgoedjen/secretive) (keys made in the Secure Enclave) or the free
   [Bitwarden](https://bitwarden.com/help/ssh-agent/) agent. Import or create your keys there, delete the files from
   `~/.ssh`, and every use needs your approval. A stealer reading `~/.ssh` gets nothing. Another agent counts too,
-  recorded as an accepted decision. Minimum fallback: `ssh-keygen -p -f ~/.ssh/<key>` on every key.
+  recorded as an accepted decision.
 - **MUST:** no plaintext keys lying around. Audit with
   `fd -H -t f '(\.pem|\.key|credentials|sa-key.*\.json|\.env)$' ~ -E Library -E node_modules`.
   Anything in `~/Downloads` or `~` itself is a leak waiting to happen.
@@ -180,10 +185,11 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
   `~/.pypirc`, `~/.cargo/credentials.toml` or `~/.netrc`, no `~/.git-credentials` or `credential.helper store`, no
   login in `~/.docker/config.json` without a credential store. Use the macOS Keychain helpers or an environment
   variable; the first thing an npm stealer reads is these files.
-- **MUST:** GitHub tokens are the blast radius. `gh auth login` gives a classic OAuth token with full
+- **SHOULD:** GitHub tokens are the blast radius. `gh auth login` gives a classic OAuth token with full
   `repo` scope (and often `workflow` / `admin:org`); any process running as you can read it with
   `gh auth token`. Use fine-grained PATs, scoped to the org, with an expiry; let your org restrict
-  classic tokens. Same for cloud CLIs: short-lived SSO sessions, not long-lived keys.
+  classic tokens. Some organisations and APIs still need the classic token, which is why this isn't a MUST.
+- **MUST:** cloud CLIs use short-lived SSO sessions, not long-lived keys.
 - **SHOULD:** [gitleaks](https://github.com/gitleaks/gitleaks) as a pre-commit hook and
   `gitleaks git <repo>` on anything you inherit; [git-filter-repo](https://github.com/newren/git-filter-repo)
   to purge what you find; GitHub secret-scanning push protection on your orgs ($, Team plan add-on).
@@ -196,7 +202,7 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
 
 ---
 
-## 7. Scanners worth having (all free, SHOULD)
+## 7. Scanners worth having (all free, NICE)
 
 | Tool | Use |
 |---|---|
@@ -223,15 +229,17 @@ arm *after* the fact.
 
 ---
 
-## 9. Browser (MUST)
+## 9. Browser (MUST unless marked)
 
-- A password manager's extension (1Password, Bitwarden, or iCloud Passwords for Apple Passwords users), built-in
-  password manager off and its saved passwords deleted. uBlock Origin or Brave shields.
+- Built-in password manager off and its saved passwords deleted: keep them in a password manager (1Password,
+  Bitwarden or Apple Passwords). uBlock Origin or Brave shields.
+- (SHOULD) The password manager's extension in every browser profile (1Password, Bitwarden, or iCloud Passwords
+  for Apple Passwords users): it fills a password only on the site it belongs to.
 - Remove extensions you don't use. Crypto wallet extensions on a dev machine are the first thing a
   stealer goes for: hardware wallet or a separate device.
-- A separate browser profile for development, with no personal logins.
-- DNS filtering with malware blocklists on: Cloudflare `1.1.1.2` or Quad9 `9.9.9.9` (both free), or
-  [NextDNS](https://nextdns.io/) ($ beyond its free tier). The free resolvers meet this MUST.
+- (SHOULD) A separate browser profile for development, with no personal logins.
+- (SHOULD) DNS filtering with malware blocklists on: Cloudflare `1.1.1.2` or Quad9 `9.9.9.9` (both free), or
+  [NextDNS](https://nextdns.io/) ($ beyond its free tier). A VPN or a company DNS can override it, which is why this isn't a MUST.
 
 ---
 
@@ -288,8 +296,8 @@ prices change, so check each vendor's page.
 
 | Paid | What it's for | Free way to meet it |
 |---|---|---|
-| 1Password | SSH agent (BL-SE-01, MUST), browser extension (BL-BR-02, MUST) | Secretive or Bitwarden's SSH agent; Bitwarden's or iCloud Passwords' extension |
-| NextDNS (beyond its free tier) | DNS filtering (BL-BR-06, MUST) | Cloudflare `1.1.1.2` or Quad9 `9.9.9.9` |
+| 1Password | SSH agent (BL-SE-01, SHOULD), browser extension (BL-BR-02, SHOULD) | Secretive or Bitwarden's SSH agent; Bitwarden's or iCloud Passwords' extension |
+| NextDNS (beyond its free tier) | DNS filtering (BL-BR-06, SHOULD) | Cloudflare `1.1.1.2` or Quad9 `9.9.9.9` |
 | Little Snitch | outbound firewall (BL-RT-03, SHOULD) | LuLu |
 | Micro Snitch | microphone and camera monitor (BL-RT-04, NICE) | OverSight |
 | OrbStack for work use | VM or container tool (BL-IS-01, SHOULD) | UTM, Colima, Lima or Podman |
@@ -308,9 +316,9 @@ protection is usually provided by your employer.
 - [ ] Safe Chain installed with `--ci`, shims first in `.zshrc`, `.zprofile`, launchd env; `safe-chain-test` refused from `zsh -lc`
 - [ ] `SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS=48` in `~/.zshenv`
 - [ ] VS Code / Cursor `task.allowAutomaticTasks: off`
-- [ ] BlockBlock installed, Full Disk Access granted, protections on; KnockKnock installed with Full Disk Access, run once
-- [ ] A protected SSH agent on (1Password, Secretive or Bitwarden), no key files without passphrase, no `.pem` in `~/Downloads`
-- [ ] `gh auth token` is a fine-grained PAT with expiry, not a classic `repo` token
+- [ ] BlockBlock installed, Full Disk Access granted, protections on
+- [ ] No SSH key file without a passphrase, no `.pem` in `~/Downloads`
+- [ ] No plaintext token in `~/.npmrc` or `~/.git-credentials`; cloud CLIs on short-lived sessions
 - [ ] Browser password manager off, wallet extensions off the dev machine
 - [ ] Agent hooks: shims-first PATH, pre-command guard, config edits denied, MCP servers pinned
 - [ ] Root-owned copy: `managed-settings.json` + `/etc/codex/requirements.toml` + guard under `/usr/local/lib`

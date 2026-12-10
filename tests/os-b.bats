@@ -32,10 +32,19 @@ netstat_stub() {  # $1 = extra LISTEN lines; netstat -anv adds the counters and 
   defaults_stub; export CC_AIR=0; netstat_stub ''
   chk BL-OS-06; [ "$(field status)" = PASS ]
 }
-@test "BL-OS-06 Remote Login listening → FAIL" {
+sshd_stub() { stub sshd "printf 'usepam yes\\npasswordauthentication %s\\nkbdinteractiveauthentication %s\\n' $1 $2"; }
+@test "BL-OS-06 Remote Login that takes a password, or whose settings can't be read → FAIL" {
   defaults_stub; export CC_AIR=0
   netstat_stub 'tcp4       0      0  *.22                   *.*                    LISTEN\n'
-  chk BL-OS-06; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"Remote Login"* ]]
+  for a in "yes no" "no yes"; do
+    sshd_stub $a; chk BL-OS-06; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"Remote Login"*"keys-only"* ]]
+  done
+  stub sshd 'exit 1'; chk BL-OS-06; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"Remote Login"* ]]
+}
+@test "BL-OS-06 Remote Login that takes SSH keys only → PASS with a note" {
+  defaults_stub; export CC_AIR=0; sshd_stub no no
+  netstat_stub 'tcp4       0      0  *.22                   *.*                    LISTEN\n'
+  chk BL-OS-06; [ "$(field status)" = PASS ]; [ "$(field note)" = "Remote Login is on and takes SSH keys only, no passwords" ]
 }
 @test "BL-OS-06 loopback-only 5900 is fine" {
   defaults_stub; export CC_AIR=0
@@ -50,6 +59,7 @@ netstat_stub() {  # $1 = extra LISTEN lines; netstat -anv adds the counters and 
   defaults_stub; stub netstat 'exit 1'
   chk BL-OS-06; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"AirPlay Receiver"* ]]; [[ "$(field note)" == *"netstat gave no output"* ]]
   netstat_stub 'tcp4       0      0  *.22                   *.*                    LISTEN\n'
+  stub sshd 'exit 1'
   stub defaults 'echo "Could not read domain" >&2; exit 1'
   chk BL-OS-06; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"Remote Login"* ]]; [[ "$(field note)" == *"could not read AirPlay Receiver setting"* ]]
 }

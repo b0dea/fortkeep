@@ -69,7 +69,7 @@
     - system_settings_install_macos_updates_enforce
     - system_settings_critical_update_install_enforce
 - id: BL-OS-06
-  title: Sharing services off (Remote Login, Screen Sharing, File Sharing, AirPlay Receiver)
+  title: Sharing services off, Remote Login off or keys-only (Screen Sharing, File Sharing, AirPlay Receiver)
   layer: baseline
   level: MUST
   source: "§1"
@@ -102,7 +102,7 @@
 - id: BL-OS-08
   title: Touch ID for sudo
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§1"
   check: checks/macos/BL-OS-08.sh
   fix: null
@@ -113,7 +113,7 @@
 - id: BL-OS-09
   title: Unused remote-access tools removed
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§1"
   check: checks/macos/BL-OS-09.sh
   fix: null
@@ -204,7 +204,7 @@
 - id: BL-SC-06
   title: pnpm and yarn come from corepack
   layer: baseline
-  level: SHOULD
+  level: NICE
   source: "§2"
   check: checks/macos/BL-SC-06.sh
   fix: null
@@ -227,7 +227,7 @@
 - id: BL-RC-03
   title: push.default simple and no force-push aliases
   layer: baseline
-  level: SHOULD
+  level: NICE
   source: "§3"
   check: checks/macos/BL-RC-03.sh
   fix: null
@@ -317,7 +317,7 @@
 - id: BL-RT-02
   title: KnockKnock installed
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§5"
   check: checks/macos/BL-RT-02.sh
   fix: null
@@ -372,7 +372,7 @@
 - id: BL-SE-01
   title: SSH keys live in a protected SSH agent (1Password, Secretive or Bitwarden)
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§6"
   check: checks/macos/BL-SE-01.sh
   fix: null
@@ -418,7 +418,7 @@
 - id: BL-SE-04
   title: GitHub CLI uses a fine-grained token
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§6"
   check: checks/macos/BL-SE-04.sh
   fix: null
@@ -474,7 +474,7 @@
 - id: BL-SN-01
   title: Security scanners installed
   layer: baseline
-  level: SHOULD
+  level: NICE
   source: "§7"
   check: checks/macos/BL-SN-01.sh
   fix: null
@@ -520,7 +520,7 @@
 - id: BL-BR-02
   title: A password manager extension in every browser profile (1Password, Bitwarden or iCloud Passwords)
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§9"
   check: checks/macos/BL-BR-02.sh
   fix: null
@@ -553,7 +553,7 @@
 - id: BL-BR-05
   title: A separate browser profile for development
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§9"
   check: checks/macos/BL-BR-05.sh
   fix: null
@@ -564,7 +564,7 @@
 - id: BL-BR-06
   title: DNS filtering with malware blocklists
   layer: baseline
-  level: MUST
+  level: SHOULD
   source: "§9"
   check: checks/macos/BL-BR-06.sh
   fix: null
