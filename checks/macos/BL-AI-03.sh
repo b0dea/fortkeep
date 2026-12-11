@@ -8,7 +8,8 @@ if [ -z "$dirs" ] && [ -z "$cx" ]; then
   if fortkeep_claude_private_skipped; then fortkeep_claude_excluded_error "$ID"; else fortkeep_result "$ID" NA "Neither Claude Code nor Codex is set up on this Mac"; fi
   exit 0
 fi
-rcfiles=".zshrc .zprofile .zshenv .zlogin .bashrc .bash_profile .config/fortkeep/path-front.sh"
+# The last two act unattended: the PATH file every shell reads (BL-SC-02) and the weekly transcript redaction opt-in.
+rcfiles=".zshrc .zprofile .zshenv .zlogin .bashrc .bash_profile .config/fortkeep/path-front.sh .config/fortkeep/transcript-scrub-weekly"
 m="$(fortkeep_managed_settings)"
 phys() {  # PATH — the same path with its folder's symlinks resolved, when that folder exists
   local d; d="$(dirname "$1")"

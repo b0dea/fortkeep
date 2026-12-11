@@ -114,14 +114,35 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   run "$W/checks/weekly.sh"; refused
   [[ "$output" == *"not on a signed release"* ]]; grep -q "not exactly a signed release" "$BATS_TEST_TMPDIR/notified"
 }
-@test "weekly.sh redacts agent transcripts only after the person turned weekly redaction on (BL-SE-10's fix)" {
+@test "weekly.sh redacts agent transcripts only after the person turned weekly redaction on (BL-SE-10's fix), and names the kinds" {
   weekly_tree
-  f="$HOME/.codex/sessions/r.jsonl"; mkdir -p "${f%/*}"
+  f="$HOME/.codex/sessions/rollout-a.jsonl"; mkdir -p "${f%/*}"
   printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
   run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
   mkdir -p "$HOME/.config/fortkeep"; echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
   run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
-  [[ "$output" == *"Redacted 1 value(s) in 1 transcript file(s)."* ]]; grep -q "revoke the keys and tokens your agents saw" "$BATS_TEST_TMPDIR/notified"
+  [[ "$output" == *"Redacted 1 value(s) in 1 transcript file(s): 1 GitHub token(s)."* ]]
+  grep -q "transcripts (1 GitHub token(s)). They were readable there until now: revoke those keys and tokens" "$BATS_TEST_TMPDIR/notified"
+}
+@test "weekly.sh redacts nothing when the opt-in is a link, a folder or a file others can write, and says so in its log" {
+  weekly_tree
+  f="$HOME/.codex/sessions/rollout-a.jsonl"; mkdir -p "${f%/*}" "$HOME/.config/fortkeep"; M="$HOME/.config/fortkeep/transcript-scrub-weekly"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$BATS_TEST_TMPDIR/elsewhere"
+  for kind in link folder writable; do
+    rm -rf "$M"
+    case "$kind" in link) ln -s "$BATS_TEST_TMPDIR/elsewhere" "$M" ;; folder) mkdir "$M" ;; writable) echo on > "$M"; chmod 666 "$M" ;; esac
+    run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
+    [[ "$output" == *"Transcripts: not redacted: ~/.config/fortkeep/transcript-scrub-weekly must be a file of yours"* ]]
+  done
+}
+@test "weekly.sh reads the agent config folder the person's login shell names, as their agents do" {
+  weekly_tree
+  printf 'export CLAUDE_CONFIG_DIR="%s"\n' "$HOME/.claude-work" >> "$HOME/.zlogin"
+  f="$HOME/.claude-work/projects/app/0b7c2f6e-3d4a-4e8b-9c1d-2a3b4c5d6e7f.jsonl"; mkdir -p "${f%/*}" "$HOME/.config/fortkeep"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
 }
 @test "weekly.sh notifies only about controls that newly fail, by title, and says how to open fortkeep" {
   # No FORTKEEP_NO_NOTIFY here: this test must observe the notification through the osascript stub.

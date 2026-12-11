@@ -26,10 +26,13 @@ looks at. In short:
 - **Stored logins:** BL-SE-09 looks in `~/.npmrc`, `~/.yarnrc.yml`, `~/.pypirc`, `~/.netrc`, `~/.cargo/credentials*`,
   `~/.git-credentials`, git's `credentials` file and `~/.docker/config.json` for a stored token or password, and
   asks git for its global `credential.helper`. It reports the file and key name only; no value is printed or kept.
-- **Agent transcripts:** BL-SE-10 reads the transcripts coding agents keep (Claude Code's `projects` folder in each
-  config folder, Claude Desktop's `local-agent-mode-sessions`, Codex's `sessions`, `archived_sessions` and
-  `history.jsonl`, OpenCode's `storage`) and counts values that look like secrets, per folder. No value, line or file
-  name is printed or kept.
+- **Agent transcripts:** BL-SE-10 reads only the files that are transcripts: in each Claude Code config folder's
+  `projects`, the session files (`<project>/<session id>.jsonl`), subagent sessions (`<session id>/subagents/agent-*.jsonl`)
+  and saved tool output (`<session id>/tool-results/*.txt`); the same inside each Claude Desktop local agent mode
+  session (`local-agent-mode-sessions/*/*/local_*/.claude/projects`); and Codex's `sessions/**/rollout-*.jsonl`,
+  `archived_sessions/rollout-*.jsonl` and `history.jsonl`. Settings, plugins, task lists and your own files beside them
+  are never opened. It counts values that look like secrets, per folder and per kind. No value, line or file name is
+  printed or kept. Applying its fix also asks `lsof` whether a program has a transcript open.
 - **Coding agents' settings:** Claude Code (`~/.claude`, `~/.claude.json`'s MCP servers, the managed settings in
   `/Library/Application Support/ClaudeCode`), Codex (`~/.codex`, `/etc/codex/requirements.toml`), OpenCode, Zed,
   Cursor and the VS Code family's settings. The guards are sent test commands; nothing they would run is run.

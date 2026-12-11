@@ -10,6 +10,7 @@ fortkeep_clean_start "$0" "$@"
 . "$here/lib/apps.sh"
 . "$here/lib/shells.sh"
 . "$here/lib/repo.sh"
+. "$here/lib/baselines.sh"
 BREW_TIMEOUT="${FORTKEEP_BREW_TIMEOUT:-600}"
 CONTROLS="${FORTKEEP_CONTROLS:-$FORTKEEP_REPO/controls/controls.json}"
 open_it="open the Terminal app, type cd $(fortkeep_tilde "$FORTKEEP_REPO"), start your coding agent there and type /posture (in Codex, \$posture)."
@@ -62,8 +63,14 @@ gate="$(fortkeep_release_gate "$FORTKEEP_REPO" 2>&1)" || refuse "${gate#REFUSED:
 # launchd's PATH is bare: the review inspects the person's login-shell PATH, or launchd's if that shell can't be
 # read. It only adds tools (brew): the commands this script runs still come from the system folders first.
 lp="$FORTKEEP_USER_PATH"
-out="$(fortkeep_shell_probe zsh-login 'printf "%s\n" "$PATH"; echo fortkeep-done')" && l="$(printf '%s\n' "$out" | awk '{p=l; l=$0} END{if (l == "fortkeep-done") print p}')"
+# The same shell names the agents' config folders, when the person moved them (CLAUDE_CONFIG_DIR, CODEX_HOME): the
+# review and the transcript redaction then read the folders the agents use. A value counts only when it names a folder.
+out="$(fortkeep_shell_probe zsh-login 'printf "%s\n" "$PATH" "${CLAUDE_CONFIG_DIR:-}" "${CODEX_HOME:-}"; echo fortkeep-done')" \
+  && probe="$(printf '%s\n' "$out" | tail -n 4)" && [ "$(printf '%s\n' "$probe" | sed -n 4p)" = fortkeep-done ] || probe=""
+l="$(printf '%s\n' "$probe" | sed -n 1p)"
 case "$l" in /*) lp="$l"; PATH="$PATH:$l" ;; esac
+v="$(printf '%s\n' "$probe" | sed -n 2p)"; case "$v" in /*) [ ! -d "$v" ] || export CLAUDE_CONFIG_DIR="$v" ;; esac
+v="$(printf '%s\n' "$probe" | sed -n 3p)"; case "$v" in /*) [ ! -d "$v" ] || export CODEX_HOME="$v" ;; esac
 before="$(fails)"
 if app="$(fortkeep_app KnockKnock)"; then
   mkdir -p "$FORTKEEP_REPORTS/knockknock"
@@ -77,12 +84,25 @@ fi
 # Only with the person's opt-in (BL-SE-10's fix): redact secrets in coding agents' transcripts before the review
 # counts them. The review then passes, so a banner says what was redacted: each was readable until now and needs
 # revoking.
-if [ -e "$HOME/.config/fortkeep/transcript-scrub-weekly" ]; then
+# The opt-in counts only as a plain file of the person's own, not a link, in a folder only they can write: anything
+# else at that path was not made by the fix, so it redacts nothing and says so in the log. (The test the notify
+# program gets, less its being a program.)
+own_plain_file() {  # FILE
+  fortkeep_plain_store "${1%/*}" "${1##*/}" && [ -f "$1" ] && [ -O "$1" ] && [ -O "${1%/*}" ] \
+    && [ -z "$(find "$1" "${1%/*}" -prune -perm +022 2>/dev/null)" ]
+}
+M="$HOME/.config/fortkeep/transcript-scrub-weekly"
+if { [ -e "$M" ] || [ -L "$M" ]; } && ! own_plain_file "$M"; then
+  echo "Transcripts: not redacted: $(fortkeep_tilde "$M") must be a file of yours, not a link, in a folder only you can write; BL-SE-10's fix writes it"
+elif [ -e "$M" ]; then
   echo "Transcripts: redacting values that look like secrets"
   if out="$(fortkeep_timeout 2400 "$FORTKEEP_REPO/fixes/files/transcript-scrub.sh" apply 1800)"; then
     printf '%s\n' "$out"
-    n="$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/^Redacted \([0-9]*\) value.*/\1/p')"
-    [ "${n:-0}" -eq 0 ] || notify "Redacted $n value(s) that looked like secrets from your coding agents' transcripts. They were readable there until now: revoke the keys and tokens your agents saw, and make new ones. Counts per folder: ~/Library/Logs/fortkeep-weekly.log"
+    # The last line names the kinds, never a value: "Redacted 3 value(s) in 2 transcript file(s): 2 GitHub token(s), ...".
+    said="$(printf '%s\n' "$out" | tail -n 1)"; n="$(printf '%s\n' "$said" | sed -n 's/^Redacted \([0-9]*\) value.*/\1/p')"
+    kinds="$(printf '%s\n' "$said" | sed -n 's/^Redacted [0-9]* value(s) in [0-9]* transcript file(s): \([^;]*\).*/\1/p')"
+    kinds="${kinds%.}"
+    [ "${n:-0}" -eq 0 ] || notify "Redacted $n value(s) that looked like secrets from your coding agents' transcripts ($kinds). They were readable there until now: revoke those keys and tokens, and make new ones. Details: ~/Library/Logs/fortkeep-weekly.log"
   else
     echo "transcript redaction failed (exit $?)"
   fi

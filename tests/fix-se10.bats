@@ -4,7 +4,7 @@ load helpers
 setup() {
   setup_env; fix_tree
   GH="gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i"
-  S="$HOME/.claude/projects/app/s.jsonl"; mkdir -p "${S%/*}"
+  S="$HOME/.claude/projects/app/0b7c2f6e-3d4a-4e8b-9c1d-2a3b4c5d6e7f.jsonl"; mkdir -p "${S%/*}"
   jq -cn --arg t "$GH" '{content: ("GITHUB_TOKEN=" + $t)}' > "$S"; touch -t 202001010000 "$S"
   M="$HOME/.config/fortkeep/transcript-scrub-weekly"
 }
@@ -18,7 +18,7 @@ approve() { date +%s > "$FORTKEEP_REPORTS/.approvals/BL-SE-10.$1"; }
   mkdir -p "$HOME/.config/fortkeep"; echo '{}' > "$HOME/.config/fortkeep/transcript-scan.json"
   approve apply; fix apply; [ "$status" -eq 0 ]
   ! grep -qF "$GH" "$S"; [ "$(jq -r .content "$S")" = "GITHUB_TOKEN=[REDACTED]" ]; [ -f "$M" ]
-  [[ "$output" == *"Redacted 1 value(s) in 1 transcript file(s)."* ]]; [[ "$output" == *"Weekly redaction is on"* ]]
+  [[ "$output" == *"Redacted 1 value(s) in 1 transcript file(s): 1 GitHub token(s)."* ]]; [[ "$output" == *"Weekly redaction is on"* ]]
   [[ "$output" == *"redaction can't be undone"* ]]; [[ "$output" == *"revoke it and make a new one"* ]]
   [ ! -e "$HOME/.config/fortkeep/transcript-scan.json" ]  # the stored count is stale: the next review counts again
   grep -q '| BL-SE-10 | apply |' "$FORTKEEP_REPORTS/change-log.md"
@@ -42,4 +42,9 @@ approve() { date +%s > "$FORTKEEP_REPORTS/.approvals/BL-SE-10.$1"; }
   approve apply; fix apply; [ "$status" -eq 0 ]; [ -f "$M" ]; [[ "$output" != *"already on"* ]]
   rm "$M"
   approve undo; fix undo; [ "$status" -eq 0 ]; [ ! -e "$M" ]
+}
+@test "undo turns weekly redaction off even after the fix's backups are gone" {
+  approve apply; fix apply; [ "$status" -eq 0 ]; rm -rf "$FORTKEEP_BACKUPS"
+  approve undo; fix undo; [ "$status" -eq 0 ]; [ ! -e "$M" ]
+  approve undo; fix undo; [ "$status" -eq 5 ]
 }

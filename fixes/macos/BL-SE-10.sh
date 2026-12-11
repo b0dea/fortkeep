@@ -12,8 +12,10 @@ ID=BL-SE-10
 fx_require_approval "$ID" "${1:-}"
 MARKER="$HOME/.config/fortkeep/transcript-scrub-weekly"
 BK="$FORTKEEP_BACKUPS/$ID/$FX_STAMP"
-# An agent's shell tool stops a command after a few minutes: what this run can't reach, the weekly run redacts.
-BUDGET=90
+# An agent's shell tool stops a command after two minutes (Claude Code's default): this run returns within about 100
+# seconds, listing the files included, and says when it stopped early. The weekly run, or the fix run again, goes on.
+BUDGET=60
+LIMIT=95
 NO_UNDO="Nothing was backed up, since a backup would keep the secrets: the redaction can't be undone, and undo only turns weekly redaction off."
 REVOKE="A secret that reached a transcript was readable there by anything running as you: revoke it and make a new one."
 stop() {  # MESSAGE — finish as MANUAL
@@ -31,23 +33,28 @@ case "$1" in
       (umask 077; printf 'on\n' > "$MARKER") || { [ -n "$applied" ] || rm -rf "$BK"; stop "could not write $(fortkeep_tilde "$MARKER"); nothing was changed"; }
     fi
     [ -n "$applied" ] || fx_seal "$ID"
-    out="$(fortkeep_timeout $((BUDGET + 60)) "$FORTKEEP_REPO/fixes/files/transcript-scrub.sh" apply "$BUDGET")" || {
-      fx_log "$ID" apply "weekly transcript redaction on; this run's redaction failed"
-      stop "weekly redaction is on, but this run's redaction failed part way: some transcripts may already be redacted. Run the check again to see what is left. $NO_UNDO"
-    }
-    # The stored count is out of date now: the next review counts again.
+    out="$(fortkeep_timeout "$LIMIT" "$FORTKEEP_REPO/fixes/files/transcript-scrub.sh" apply "$BUDGET")"; rc=$?
+    # The stored count is out of date now, even after a run that stopped early: the next review counts again.
     rm -f "$HOME/.config/fortkeep/transcript-scan.json"
+    if [ "$rc" -ne 0 ]; then
+      fx_log "$ID" apply "weekly transcript redaction on; this run's redaction stopped early"
+      why="failed (exit $rc)"; [ "$rc" -ne 142 ] || why="stopped after ${LIMIT}s"
+      stop "weekly redaction is on, but this run's redaction $why: the files it finished are redacted, the rest not yet. Run the fix again, or let the weekly security check continue. $NO_UNDO $REVOKE"
+    fi
     said="$(printf '%s\n' "$out" | tail -n 1)"
     fx_log "$ID" apply "agent transcripts redacted, weekly redaction on"
     echo "done: $said"
+    case "$said" in *"not reached in time"*) echo "This run stopped early, as an agent's command must finish within two minutes: run the fix again, or let the weekly security check continue." ;; esac
     if [ -n "$on" ]; then echo "Weekly redaction was already on."
     else echo "Weekly redaction is on: the weekly security check (BL-AU-02) redacts new ones before each review."; fi
     echo "$NO_UNDO"
     echo "$REVOKE" ;;
   undo)
-    dir="$(fx_latest_backup "$ID")" || { echo "nothing to undo for $ID" >&2; exit 5; }
+    # The marker goes first, whatever became of the backups: weekly redaction must stop when the person says so.
+    dir="$(fx_latest_backup "$ID")" || dir=""
+    if [ -z "$dir" ] && [ ! -e "$MARKER" ] && [ ! -L "$MARKER" ]; then echo "nothing to undo for $ID" >&2; exit 5; fi
     rm -f "$MARKER" || { echo "undo incomplete: could not remove $(fortkeep_tilde "$MARKER")" >&2; exit 6; }
-    mv "$dir/manifest.tsv" "$dir/manifest.restored.tsv"
+    [ -z "$dir" ] || mv "$dir/manifest.tsv" "$dir/manifest.restored.tsv"
     fx_log "$ID" undo "weekly transcript redaction off; redacted values stay redacted"
     echo "restored: weekly redaction is off. Values already redacted stay redacted: no copy of them was kept." ;;
 esac

@@ -384,11 +384,13 @@ good_managed() {
   echo '{}' > "$C1/settings.json"
   chk BL-AI-02; [ "$(field status)" = PASS ]
 }
-@test "BL-AI-03 the PATH file BL-SC-02 installs must be protected when it exists" {
+@test "BL-AI-03 the PATH file BL-SC-02 installs and the weekly redaction opt-in must be protected when they exist" {
   jq -n '{permissions:{deny:["Edit(/settings.json)"]}}' > "$C1/settings.json"
   chk BL-AI-03; [ "$(field status)" = PASS ]
   mkdir -p "$HOME/.config/fortkeep"; touch "$HOME/.config/fortkeep/path-front.sh"
   chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/path-front.sh"* ]]
+  rm "$HOME/.config/fortkeep/path-front.sh"; touch "$HOME/.config/fortkeep/transcript-scrub-weekly"   # the weekly redaction opt-in too
+  chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/transcript-scrub-weekly"* ]]
   jq -n '{permissions:{deny:["Edit(/settings.json)", "Edit(~/.config/fortkeep/**)"]}}' > "$C1/settings.json"
   chk BL-AI-03; [ "$(field status)" = PASS ]
 }
