@@ -1040,3 +1040,18 @@ padded() { printf 'module.exports = {};%60s%s\n' '' "require('./x')"; }  # HIGH 
   approve undo; fix undo; [ "$status" -eq 0 ]
   run git config --global --get-regexp '^hook\.fortkeep-scan-'; [ "$status" -ne 0 ]
 }
+@test "after an update, a scanner still as the fix left it becomes the release's copy, and undo still removes it" {
+  approve apply; fix apply; [ "$status" -eq 0 ]
+  echo '# a newer release' >> "$T/fixes/files/git-scan-new-files"
+  run /bin/bash "$T/fixes/refresh.sh"; [ "$status" -eq 0 ]; [[ "$output" == *"Updated ~/.local/bin/git-scan-new-files"* ]]
+  cmp -s "$(D)" "$T/fixes/files/git-scan-new-files"; [ -x "$(D)" ]
+  grep -q '| BL-RC-02 | refresh |' "$FORTKEEP_REPORTS/change-log.md"
+  approve undo; fix undo; [ "$status" -eq 0 ]; [ ! -e "$(D)" ]
+}
+@test "after an update, a scanner edited since the fix is left as it is, with the reason" {
+  approve apply; fix apply; [ "$status" -eq 0 ]
+  echo '# mine' >> "$(D)"; cp "$(D)" "$BATS_TEST_TMPDIR/mine"
+  echo '# a newer release' >> "$T/fixes/files/git-scan-new-files"
+  run /bin/bash "$T/fixes/refresh.sh"; [ "$status" -eq 0 ]; [[ "$output" == *"changed after the BL-RC-02 fix"* ]]
+  cmp -s "$(D)" "$BATS_TEST_TMPDIR/mine"
+}

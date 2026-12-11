@@ -3,6 +3,12 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **An update keeps the installed scan hook current.** `fortkeep update` now replaces the scanner in `~/.local/bin`
+  (and the PATH snippet) with the new release's copy, when it is still exactly as the fix installed it. Before, the
+  scan-hook check failed after every update until you applied its fix again.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed
