@@ -13,7 +13,7 @@ for t in zsh zsh-login clean-zsh-login zsh-interactive; do
   age="${line%%|*}"; rest="${line#*|}"
   case "$age" in
     ''|*[!0-9]*) low="$low, $(fortkeep_shell_label "$t") (not set)" ;;
-    *) [ "$age" -ge 48 ] || low="$low, $(fortkeep_shell_label "$t") ($age h)"
+    *) fortkeep_age_gate_ok "$age" || low="$low, $(fortkeep_shell_label "$t") ($age h)"
        if [ -z "$lowest" ] || [ "$age" -lt "$lowest" ]; then lowest="$age"; fi ;;
   esac
   [ "$rest" = "|" ] || weak="$weak, $(fortkeep_shell_label "$t")"
@@ -36,11 +36,11 @@ if [ -e "$cfg" ]; then
 fi
 if [ -n "$low$weak" ]; then
   note=""
-  [ -n "$low" ] && note="Below 48 hours or not set in: ${low#, } (Safe Chain's own default doesn't count: a repo's .aikido file can lower it)."
+  [ -n "$low" ] && note="Below $FORTKEEP_MIN_AGE_HOURS hours or not set in: ${low#, } (Safe Chain's own default doesn't count: a repo's .aikido file can lower it)."
   [ -n "$weak" ] && note="$note Exclusions, custom registries or another malware list weaken the gate in: ${weak#, }."
   [ -n "$unknown" ] && note="$note Timed out or failed to start: ${unknown#, }."
   [ -n "$unread" ] && note="$note Could not read $unread as JSON."
-  fortkeep_result "$ID" FAIL "Age gate not pinned at 48 hours or more in every zsh" "${note# }"
+  fortkeep_result "$ID" FAIL "Age gate not pinned at $FORTKEEP_MIN_AGE_HOURS hours or more in every zsh" "${note# }"
 elif [ -n "$unknown" ]; then
   fortkeep_result "$ID" ERROR "Could not read the age gate in every zsh" "Timed out or failed to start: ${unknown#, }${unread:+. Could not read $unread as JSON}"
 elif [ -n "$unread" ]; then

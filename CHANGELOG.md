@@ -6,9 +6,10 @@ What changed in each release, for someone deciding whether to update. Each
 ## 0.1.9
 
 - **The weekly update job can be installed for you.** A weekly update job (BL-AU-01) used to mean writing a script and a
-  LaunchAgent by hand. Now the agent can install one: every Monday it upgrades Homebrew, your uv tools and global npm
-  packages (only through Safe Chain) and nuclei's templates, and lists macOS updates. A step that fails, or a Homebrew
-  package still outdated afterwards, is named in a notification and in the next review. A job of your own still counts.
+  LaunchAgent by hand. Now the agent can install one: every Monday it upgrades Homebrew and nuclei's templates and lists
+  macOS updates. uv tools and global npm packages are upgraded only if you turn them on, and then only through Safe
+  Chain with your package-age gate. A step that fails, or a formula still outdated afterwards, is named in a
+  notification and in the next review. A job of your own still counts.
 
 ## 0.1.8
 

@@ -2,6 +2,9 @@
 # Runs a snippet in the person's real shells, the way scripts, IDEs and agents start them.
 # The shells read the person's start-up files, so every probe has a timeout and no stdin.
 FORTKEEP_SHELL_TIMEOUT="${FORTKEEP_SHELL_TIMEOUT:-10}"
+# The lowest package-age gate, in hours, that BL-SC-04 accepts; the weekly update job needs it for npm and uv.
+FORTKEEP_MIN_AGE_HOURS=48
+fortkeep_age_gate_ok() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -ge "$FORTKEEP_MIN_AGE_HOURS" ]; }  # HOURS
 
 fortkeep_shell_types() {  # the shell types that count on this Mac, one per line
   printf '%s\n' zsh-login zsh clean-zsh-login zsh-interactive

@@ -44,12 +44,13 @@ case "$1" in
     fx_log "$ID" apply "weekly update job installed (Mondays 09:00)"
     echo "done: the weekly update job runs every Monday at 09:00" ;;
   undo)
-    # The LaunchAgent is wholly the fix's own, so undo removes it only if it is unchanged since apply. What the job
-    # already upgraded stays upgraded.
+    # The LaunchAgent is wholly the fix's own, so undo removes it only if it is unchanged since apply. The record
+    # of its runs goes too: it would otherwise date a later install. What the job upgraded stays upgraded; the log stays.
     dir="$(fx_latest_backup "$ID")" || { echo "nothing to undo for $ID" >&2; exit 5; }
     fx_check_seal "$dir"  # before bootout, so a stopped undo leaves the job running
     launchctl bootout "$DOMAIN/$LABEL" >/dev/null 2>&1
     fx_restore "$ID"
+    rm -f "$HOME/.config/fortkeep/weekly-update.json"
     fx_log "$ID" undo "removed the weekly update job"
     echo "restored" ;;
 esac

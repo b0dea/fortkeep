@@ -60,7 +60,7 @@ release it installed under `~/.config/fortkeep/`. A review (`checks/run.sh`) wri
 | `reports/` in the fortkeep folder | settings (`config.json`), each run's `results.json`, the `latest` link, the posture summary, the KnockKnock scan, `weekly-last`, and `change-log.md` with every change a fix made |
 | `reports/.approvals/` | the agent hooks' record of each `Apply`, `Undo` or `Accept` answer; never touched by hand |
 | `accepted.json` and `private-paths` in the fortkeep folder | your accepted decisions and your private folders |
-| `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, the weekly update job's last run, and which signed release this Mac last ran and trusts |
+| `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, the weekly update job's last run and the steps you turned on for it (`weekly-update-also`, which only you write), and which signed release this Mac last ran and trusts |
 | `~/.local/state/fortkeep/backups/` | a copy of each file a fix changed, so it can be undone |
 
 A fix writes only after you answer `Apply <ID>`, and logs what it did in `reports/change-log.md` with its undo:
@@ -72,7 +72,7 @@ A fix writes only after you answer `Apply <ID>`, and logs what it did in `report
 | BL-RC-02 | the scan hook at `~/.local/bin/git-scan-new-files`, hook entries in `~/.gitconfig`; the hook logs to `~/.local/var/log/git-scan.log`. Before a push it copies the files the push sends, from the commits, into a temporary folder it deletes when done |
 | BL-SE-06 | a gitleaks pre-commit hook entry in `~/.gitconfig` |
 | BL-AU-02 | the weekly LaunchAgent `~/Library/LaunchAgents/io.github.b0dea.fortkeep.weekly.plist`, logging to `~/Library/Logs/fortkeep-weekly.log` |
-| BL-AU-01 | the weekly update LaunchAgent `~/Library/LaunchAgents/io.github.b0dea.fortkeep.weekly-update.plist`, logging to `~/Library/Logs/fortkeep-weekly-update.log`; each run records how it went in `~/.config/fortkeep/weekly-update.json`. What the job upgrades stays upgraded after undo |
+| BL-AU-01 | the weekly update LaunchAgent `~/Library/LaunchAgents/io.github.b0dea.fortkeep.weekly-update.plist`, logging to `~/Library/Logs/fortkeep-weekly-update.log`; each run records how it went in `~/.config/fortkeep/weekly-update.json`, which undo removes. The job runs no `sudo`: a tool that asks for a password gets no answer. What it upgraded stays upgraded after undo |
 
 Admin changes are typed by you in the Terminal app, never by the agent. The lessons give them: for example the
 root-owned agent guard in `/usr/local/lib/safe-chain-agent/`, Claude Code's managed settings, Codex's
@@ -125,10 +125,11 @@ Checks are meant not to use the network, so a run says nothing about you to anyo
 - **The weekly check (`checks/weekly.sh`):** `brew update`, then `brew vulns`, which use Homebrew's own servers.
   When KnockKnock is installed, its scan runs with VirusTotal turned off (`-skipVT`).
 - **The weekly update job (`checks/weekly-update.sh`, only once you install it):** `brew update` and `brew upgrade`
-  reach Homebrew's servers and the sites its formulae and casks download from; `uv tool upgrade --all` and
-  `npm update -g` reach the Python and npm registries and Safe Chain's malware feed, through Safe Chain;
-  `nuclei -update-templates` reaches GitHub; `softwareupdate -l` asks Apple's update servers. Each tool sends what it
-  always sends when you run it; fortkeep adds nothing.
+  reach Homebrew's servers and the sites its formulae and casks download from; `nuclei -update-templates` fetches
+  templates from the nuclei project, and nuclei may also check its project for a newer engine, which the job
+  doesn't install; `softwareupdate -l` asks Apple's update servers. Only if you turn them on, `uv tool upgrade --all` and
+  `npm update -g` reach the Python and npm registries and Safe Chain's malware feed, through Safe Chain. Each tool
+  sends what it always sends when you run it; fortkeep adds nothing.
 
 Nothing else is sent: no telemetry, no results, no file contents.
 

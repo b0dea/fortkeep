@@ -23,8 +23,10 @@ au01() { FORTKEEP_REPO="$T" /bin/bash "$T/checks/macos/BL-AU-01.sh" | jq -r .sta
   grep -q '| BL-AU-01 | apply |' "$FORTKEEP_REPORTS/change-log.md"
   [ "$(au01)" = PASS ]
   approve apply; fix apply; [ "$status" -eq 0 ]; [[ "$output" == *"nothing to change: the weekly update job is installed and loaded"* ]]
+  echo '{"time":1,"failed":[],"skipped":[]}' > "$HOME/.config/fortkeep/weekly-update.json"
   approve undo; fix undo; [ "$status" -eq 0 ]
   [ ! -e "$(P)" ]; [ ! -e "$BATS_TEST_TMPDIR/loaded" ]
+  [ ! -e "$HOME/.config/fortkeep/weekly-update.json" ]
   [ "$(au01)" = FAIL ]
 }
 @test "a weekly update job of the person's own that meets the control: says so and changes nothing" {

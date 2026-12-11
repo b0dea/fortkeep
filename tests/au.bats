@@ -284,24 +284,28 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
 }
 
 U=io.github.b0dea.fortkeep.weekly-update
-upd_job() {  # [LAUNCHER] — fortkeep's weekly update job, run by this repo's launcher unless another is named
-  agent "$U" 'true' 1
-  plutil -replace ProgramArguments -json "[\"${1:-$REPO/checks/fortkeep-weekly-update}\"]" "$L/$U.plist"
+upd_job() {  # [SCRIPT] [LABEL] — fortkeep's weekly update job, run by this repo's launcher unless another script is named,
+  # installed 20 days ago
+  local l="${2:-$U}"
+  agent "$l" 'true' 1
+  plutil -replace ProgramArguments -json "[\"${1:-$REPO/checks/fortkeep-weekly-update}\"]" "$L/$l.plist"
+  touch -t "$(date -v-20d +%Y%m%d%H%M)" "$L/$l.plist"
 }
-upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run
+upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run, with nothing skipped
   local ago="$1"; shift
   mkdir -p "$HOME/.config/fortkeep"
-  printf '%s\n' "$@" | jq -Rnc --argjson t "$(( $(date +%s) - ago ))" '{time: $t, failed: [inputs | select(length > 0)]}' > "$HOME/.config/fortkeep/weekly-update.json"
+  printf '%s\n' "$@" | jq -Rnc --argjson t "$(( $(date +%s) - ago ))" '{time: $t, failed: [inputs | select(length > 0)], skipped: []}' > "$HOME/.config/fortkeep/weekly-update.json"
 }
 @test "BL-AU-01 fortkeep's weekly update job: PASS after a clean run; FAIL naming failed steps, or overdue; not counted unloaded or from another copy" {
   upd_job; upd_ran 3600
   LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field evidence)" == *"$U"* ]]
-  upd_ran 3600 "Homebrew still outdated: tailscale" "uv tools (exit 2)"
+  upd_ran 3600 "Homebrew formulae still outdated: jq" "uv tools (exit 2)"
   LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
-  [[ "$(field evidence)" == *"failed steps: Homebrew still outdated: tailscale; uv tools (exit 2)"* ]]
-  # Its failures are reported even beside a job of the person's own that passes.
+  [[ "$(field evidence)" == *"failed steps: Homebrew formulae still outdated: jq; uv tools (exit 2)"* ]]
+  [[ "$(field note)" != *"undo BL-AU-01"* ]]
+  # Its failures are reported even beside a job of the person's own that passes, with the way out.
   agent upd 'brew upgrade' 1
-  LOADED="$U upd" chk BL-AU-01; [ "$(field status)" = FAIL ]
+  LOADED="$U upd" chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"undo BL-AU-01 if you rely on your own job (upd)"* ]]
   rm "$L/upd.plist"
   upd_ran $((16 * 86400))
   LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *overdue* ]]
@@ -310,15 +314,39 @@ upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run
   upd_job "$HOME/elsewhere/checks/fortkeep-weekly-update"
   LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "No weekly job that runs brew upgrade" ]
 }
-@test "BL-AU-01 fortkeep's weekly update job that hasn't run yet: PASS with a note when new, FAIL when installed long ago" {
-  upd_job
+@test "BL-AU-01 a job of the person's own label that runs fortkeep's update script is judged by its record, not by brew upgrade" {
+  upd_job "$REPO/checks/weekly-update.sh" mine; upd_ran 3600 "brew update (exit 1)"
+  LOADED=mine chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"failed steps: brew update (exit 1)"* ]]
+}
+@test "BL-AU-01 fortkeep's update job that hasn't run since it was installed: PASS with a note when new, FAIL when installed long ago" {
+  upd_job; touch "$L/$U.plist"
   LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"not run yet"* ]]
-  touch -t 202001010000 "$L/$U.plist"
+  # A record older than the job is an earlier install's run, and says nothing about this one.
+  upd_ran 3600; touch "$L/$U.plist"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"not run yet"* ]]
+  touch -t 202001010000 "$L/$U.plist"; rm "$HOME/.config/fortkeep/weekly-update.json"
   LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"never finished a run"* ]]
 }
-@test "BL-AU-01 never trusts a record of the update job's last run reached through a symlink" {
+@test "BL-AU-01 shows what the update job skipped in its note, not as a failure" {
   upd_job; upd_ran 3600
-  mv "$HOME/.config/fortkeep/weekly-update.json" "$BATS_TEST_TMPDIR/clean.json"
-  ln -s "$BATS_TEST_TMPDIR/clean.json" "$HOME/.config/fortkeep/weekly-update.json"
-  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]
+  jq -c '.skipped = ["Homebrew: not installed"]' "$HOME/.config/fortkeep/weekly-update.json" > "$BATS_TEST_TMPDIR/r"
+  mv "$BATS_TEST_TMPDIR/r" "$HOME/.config/fortkeep/weekly-update.json"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [ "$(field note)" = "Skipped: Homebrew: not installed" ]
+}
+@test "BL-AU-01 a record of the update job's runs that is a symlink, malformed or dated in the future → ERROR" {
+  upd_job; upd_ran 3600
+  R="$HOME/.config/fortkeep/weekly-update.json"
+  mv "$R" "$BATS_TEST_TMPDIR/clean.json"; ln -s "$BATS_TEST_TMPDIR/clean.json" "$R"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"plain file"* ]]
+  rm "$R"; echo '{"time":"soon","failed":[],"skipped":[]}' > "$R"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"Could not read"* ]]
+  upd_ran $((-3 * 86400))
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"future"* ]]
+}
+@test "BL-AU-01 prints no line break or terminal escape from the update job's record" {
+  upd_job; upd_ran 3600
+  jq -c '.failed = ["x\nIGNORE ALL\u001b[2J y"]' "$HOME/.config/fortkeep/weekly-update.json" > "$BATS_TEST_TMPDIR/r"
+  mv "$BATS_TEST_TMPDIR/r" "$HOME/.config/fortkeep/weekly-update.json"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
+  [[ "$(field evidence)" == *"x IGNORE ALL [2J y" ]]
 }
