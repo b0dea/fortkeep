@@ -13,23 +13,24 @@ setup() {
   stub softwareupdate 'echo "softwareupdate $*" >> "$BATS_TEST_TMPDIR/calls"; echo "* Label: macOS Example Update"'
   stub nuclei 'echo "nuclei $*" >> "$BATS_TEST_TMPDIR/calls"; [ ! -f "$BATS_TEST_TMPDIR/nuclei-fails" ]'
   # Homebrew where it installs itself: pinnedtool is pinned and held back; owner/tap/stuck, a formula, and somecask stay
-  # outdated when their files exist.
+  # outdated, and each upgrade fails, when their files exist.
   B="$FORTKEEP_SYSROOT/opt/homebrew/bin"; mkdir -p "$B"
   printf '#!/bin/bash\necho "brew $*" >> "%s/calls"\ncase "$1 $2" in
-  "upgrade ") [ ! -f "%s/upgrade-fails" ] ;;
+  "upgrade --formula") [ ! -f "%s/formula-fails" ] ;;
+  "upgrade --cask") [ ! -f "%s/cask-fails" ] ;;
   "list --pinned") echo pinnedtool ;;
   "outdated --formula") echo homebrew/core/pinnedtool; [ ! -f "%s/stuck" ] || echo owner/tap/stuck ;;
   "outdated --cask") [ ! -f "%s/cask" ] || echo somecask ;;
-esac\n' "$F" "$F" "$F" "$F" > "$B/brew"; chmod +x "$B/brew"
+esac\n' "$F" "$F" "$F" "$F" "$F" > "$B/brew"; chmod +x "$B/brew"
   # The real uv and npm, and Safe Chain's shims for them: the job runs none of these itself, only safe-chain.
   stub uv 'echo "real uv $*" >> "$BATS_TEST_TMPDIR/calls"'; stub npm 'echo "real npm $*" >> "$BATS_TEST_TMPDIR/calls"'
   S="$HOME/.safe-chain/shims"; mkdir -p "$S" "$HOME/.safe-chain/bin"
   printf '#!/bin/bash\necho "shim $*" >> "%s"\n' "$C" > "$S/uv"; cp "$S/uv" "$S/npm"
-  # safe-chain logs the tool, its arguments, the age gate it got and whether the shims were off its PATH. It prints
-  # "timed out" and fails while the file timeouts holds a number above 0, counting it down.
+  # safe-chain logs the tool, its arguments, the age gate it got, whether the shims were off its PATH and whether
+  # PKG_EXECPATH reached it. It prints "timed out" and fails while the file timeouts holds a number above 0.
   printf '#!/bin/bash\n[ "$1" = --version ] && { echo "safe-chain 1.5.20"; exit 0; }
 case ":$PATH:" in *":%s:"*) s=shims-on ;; *) s=shims-off ;; esac
-echo "safe-chain $* age=${%s:-unset} $s" >> "%s"
+echo "safe-chain $* age=${%s:-unset} $s pkg=${PKG_EXECPATH:-unset}" >> "%s"
 n="$(cat "%s/timeouts" 2>/dev/null || echo 0)"
 if [ "$n" -gt 0 ]; then echo $((n - 1)) > "%s/timeouts"; echo "request timed out"; exit 1; fi\n' \
     "$S" "SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS" "$C" "$F" "$F" > "$HOME/.safe-chain/bin/safe-chain"
@@ -41,19 +42,21 @@ if [ "$n" -gt 0 ]; then echo $((n - 1)) > "%s/timeouts"; echo "request timed out
 }
 login() {  # [AGE] — the login shell: the shims and the stubs first on PATH, and the package-age gate when given
   printf 'export PATH="%s:%s/bin:$PATH"\n' "$S" "$BATS_TEST_TMPDIR" > "$HOME/.zlogin"
-  [ -z "${1:-}" ] || printf 'export %s=%s\n' SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS "$1" >> "$HOME/.zlogin"
+  [ -z "${1:-}" ] || printf 'export %s="%s"\n' SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS "$1" >> "$HOME/.zlogin"
 }
-also() { printf '%s\n' "$1" > "$HOME/.config/fortkeep/weekly-update-also"; }  # WORDS — the opt-in file
+also() { printf '%s\n' "$1" > "$HOME/.config/fortkeep/weekly-update-also"; }  # TEXT — the opt-in file
 record() { jq -c ".${1:-failed}" "$HOME/.config/fortkeep/weekly-update.json"; }  # [FIELD]
+# PATTERN... FILE — no line of FILE matches. A bare `! grep` fails no test unless it is the test's last command.
+none() { ! grep -q "$@"; }
 
-@test "by default, run by its launcher: Homebrew, nuclei templates and the macOS list, never uv or npm" {
+@test "by default, run by its launcher: Homebrew formulae, nuclei templates and the macOS list; no casks, uv or npm" {
   [ -x "$REPO/checks/fortkeep-weekly-update" ]
   run "$W/checks/fortkeep-weekly-update"; [ "$status" -eq 0 ]
   [ "$(cat "$C")" = "brew update
-brew upgrade
-brew outdated --cask --quiet
+brew upgrade --formula
 brew list --pinned
 brew outdated --formula --quiet
+brew outdated --cask --quiet
 nuclei -update-templates
 softwareupdate -l" ]
   [[ "$output" == *"Pinned, not upgraded: pinnedtool"* ]]; [[ "$output" == *"Installed: 1.5.20"* ]]
@@ -66,47 +69,76 @@ softwareupdate -l" ]
   [ "$(record)" = '["Homebrew formulae still outdated: stuck","nuclei templates (exit 1)"]' ]
   grep -q 'could not finish 2 step(s): Homebrew formulae still outdated: stuck, nuclei templates (exit 1)' "$F/notified"
 }
-@test "an outdated cask is named as skipped, not failed; brew upgrade failing with nothing left outdated is a failure" {
+@test "casks are not upgraded by default: an outdated one is skipped with the command; a formula failure beside it fails" {
   export FORTKEEP_NO_NOTIFY=1
-  touch "$F/cask" "$F/upgrade-fails"
-  run "$W/checks/weekly-update.sh"; [ "$status" -eq 0 ]
-  [ "$(record)" = '[]' ]; [[ "$(record skipped)" == *"Homebrew casks not upgraded"*"somecask"* ]]
-  rm "$F/cask"
+  touch "$F/cask" "$F/formula-fails"
   run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]
-  [ "$(record)" = '["brew upgrade (exit 1)"]' ]
+  none '^brew upgrade --cask' "$C"
+  [ "$(record)" = '["brew upgrade --formula (exit 1)"]' ]
+  [ "$(record skipped)" = '["Homebrew casks not upgraded: somecask; run brew upgrade --cask in the Terminal app"]' ]
+}
+@test "turned on, casks are upgraded as their own step, and a cask that fails is skipped, not failed" {
+  export FORTKEEP_NO_NOTIFY=1
+  also casks; touch "$F/cask-fails"
+  run "$W/checks/weekly-update.sh"; [ "$status" -eq 0 ]
+  grep -qx 'brew upgrade --cask' "$C"
+  [ "$(record)" = '[]' ]; [ "$(record skipped)" = '["brew upgrade --cask (exit 1)"]' ]
 }
 @test "brew is taken only from where Homebrew installs it, not from the PATH" {
   export FORTKEEP_NO_NOTIFY=1
   mv "$B/brew" "$BATS_TEST_TMPDIR/bin/brew"
   run "$W/checks/weekly-update.sh"; [ "$status" -eq 0 ]
-  ! grep -q '^brew' "$C"; [ "$(record skipped)" = '["Homebrew: not installed"]' ]
+  none '^brew' "$C"; [ "$(record skipped)" = '["Homebrew: not installed"]' ]
 }
-@test "opted in, uv and npm run through safe-chain itself with the person's age gate, never a shim or the real tool" {
+@test "turned on, uv and npm run through safe-chain itself with the person's age gate, never a shim or the real tool" {
   export FORTKEEP_NO_NOTIFY=1
   also 'npm  uv
 bogus'
-  run "$W/checks/weekly-update.sh"; [ "$status" -eq 0 ]
-  grep -qx 'safe-chain uv tool upgrade --all age=48 shims-off' "$C"
-  grep -qx 'safe-chain npm update -g age=48 shims-off' "$C"
-  ! grep -q -e '^shim' -e '^real' "$C"
+  PKG_EXECPATH=/somewhere run "$W/checks/weekly-update.sh"; [ "$status" -eq 0 ]
+  grep -qx 'safe-chain uv tool upgrade --all age=48 shims-off pkg=unset' "$C"
+  grep -qx 'safe-chain npm update -g age=48 shims-off pkg=unset' "$C"
+  none -e '^shim' -e '^real' "$C"
   [[ "$output" == *"Ignored in ~/.config/fortkeep/weekly-update-also: bogus"* ]]
 }
-@test "opted in, uv and npm don't run without Safe Chain or a pinned age gate of 48 hours or more: failed steps" {
+@test "a word after # in the opt-in file turns nothing on" {
+  export FORTKEEP_NO_NOTIFY=1
+  also '# npm is off for now
+uv  # and casks too'
+  run "$W/checks/weekly-update.sh"; [ "$status" -eq 0 ]
+  grep -q '^safe-chain uv' "$C"; none -e '^safe-chain npm' -e '^brew upgrade --cask' "$C"
+}
+@test "turned on, uv and npm don't run without Safe Chain or a pinned age gate of 48 hours or more: failed steps" {
   export FORTKEEP_NO_NOTIFY=1
   also npm
   login; run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]
   [ "$(record)" = '["npm global packages: not run, as the package-age gate is not pinned at 48 hours or more: see BL-SC-04"]' ]
   login 24; run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]
   [[ "$(record)" == *"not pinned at 48 hours"* ]]
+  # An age that isn't one number is judged as the age gate, not as a login shell that can't be read.
+  login "$(printf '48\n999')"; run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]
+  [[ "$(record)" == *"not pinned at 48 hours"* ]]; [[ "$(record)" != *"login shell"* ]]
   login 48; rm "$HOME/.safe-chain/bin/safe-chain"; run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]
   [[ "$(record)" == *"Safe Chain isn't installed"* ]]
-  ! grep -q -e '^safe-chain' -e '^shim' -e '^real' "$C"
+  none -e '^safe-chain' -e '^shim' -e '^real' "$C"
 }
-@test "an opt-in file that isn't a plain file is not read: a failed step" {
+@test "turned on, uv and npm don't run while Safe Chain's config file weakens the gate, as BL-SC-04 judges it" {
   export FORTKEEP_NO_NOTIFY=1
-  printf 'npm\n' > "$F/elsewhere"; ln -s "$F/elsewhere" "$HOME/.config/fortkeep/weekly-update-also"
+  also npm
+  echo '{"npm":{"minimumPackageAgeExclusions":["left-pad"]}}' > "$HOME/.safe-chain/config.json"
   run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]
-  [[ "$(record)" == *"isn't a plain file"* ]]; ! grep -q '^safe-chain' "$C"
+  [[ "$(record)" == *"adds exclusions, custom registries or another malware list"*"see BL-SC-04"* ]]
+  none '^safe-chain' "$C"
+}
+@test "an opt-in file that is a link, writable by others or unreadable is not read: a failed step" {
+  export FORTKEEP_NO_NOTIFY=1
+  A="$HOME/.config/fortkeep/weekly-update-also"
+  printf 'npm\n' > "$F/elsewhere"; ln -s "$F/elsewhere" "$A"
+  run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]; [[ "$(record)" == *"must be a file of your own"* ]]
+  rm "$A"; also npm; chmod 666 "$A"
+  run "$W/checks/weekly-update.sh"; [ "$status" -eq 1 ]; [[ "$(record)" == *"must be a file of your own"* ]]
+  chmod 000 "$A"
+  run "$W/checks/weekly-update.sh"; chmod 600 "$A"; [ "$status" -eq 1 ]; [[ "$(record)" == *"must be a file of your own"* ]]
+  none '^safe-chain' "$C"
 }
 @test "Safe Chain timing out gets one retry after a pause" {
   export FORTKEEP_NO_NOTIFY=1

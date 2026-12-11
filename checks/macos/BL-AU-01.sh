@@ -55,7 +55,8 @@ if [ -n "$ours" ]; then
   if ! fortkeep_plain_store "${STORE%/*}" "${STORE##*/}"; then
     fortkeep_result "$ID" ERROR "The record of the weekly update job's last run isn't a plain file in a plain folder" "$(fortkeep_tilde "$STORE") or its folder is a symlink or not a file: look at it, then delete it; the job writes it again on its next run"; exit 0
   fi
-  inst="$(stat -f %m "$ours" 2>/dev/null)"
+  # Dated by when the file was made, which a touch to now or later leaves alone (the fix makes it anew each time).
+  inst="$(stat -f %B "$ours" 2>/dev/null)"
   case "$inst" in ''|*[!0-9]*) fortkeep_result "$ID" ERROR "Could not tell when the weekly update job was installed" "Could not read the date of its LaunchAgent"; exit 0 ;; esac
   t="$inst"
   if [ -e "$STORE" ]; then
@@ -67,7 +68,11 @@ if [ -n "$ours" ]; then
   fi
   age=$(( $(date +%s) - t ))
   # A day of clock skew is allowed; a run dated later than that would never go stale.
-  [ "$age" -ge -86400 ] || { fortkeep_result "$ID" ERROR "The weekly update job's last run is dated in the future" "$(fortkeep_tilde "$STORE") is not a record this Mac's clock could have made; the job writes it again on its next run"; exit 0; }
+  if [ "$age" -lt -86400 ]; then
+    if [ -n "$r" ]; then fortkeep_result "$ID" ERROR "The weekly update job's last run is dated in the future" "$(fortkeep_tilde "$STORE") is not a record this Mac's clock could have made; the job writes it again on its next run"
+    else fortkeep_result "$ID" ERROR "The weekly update job's LaunchAgent is dated in the future" "$(fortkeep_tilde "$ours") was not made by this Mac's clock as it is now: run the fix again to install it anew"; fi
+    exit 0
+  fi
   days=$(( age > 0 ? age / 86400 : 0 ))
   # Weekly, so more than 15 days means at least two missed runs: a Mac that was off on one Monday still passes.
   if [ -z "$r" ]; then

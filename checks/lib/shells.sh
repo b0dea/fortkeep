@@ -5,6 +5,24 @@ FORTKEEP_SHELL_TIMEOUT="${FORTKEEP_SHELL_TIMEOUT:-10}"
 # The lowest package-age gate, in hours, that BL-SC-04 accepts; the weekly update job needs it for npm and uv.
 FORTKEEP_MIN_AGE_HOURS=48
 fortkeep_age_gate_ok() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -ge "$FORTKEEP_MIN_AGE_HOURS" ]; }  # HOURS
+# Safe Chain also reads its config file, the older ~/.aikido one when there is none, and adds the exclusions and
+# registries there to the environment's; its malware list URL counts when the environment sets none
+# (https://github.com/AikidoSec/safe-chain/blob/1.5.29/packages/safe-chain/src/config/configFile.js and settings.js,
+# checked 2026-11-20). Only how many such entries there are leaves jq.
+fortkeep_safe_chain_config_weak() {  # status 0, printing the file as ~/…, when Safe Chain's config file adds exclusions,
+  # custom registries or another malware list; 2, printing it, when it can't be read as JSON; 1 when it adds none
+  local cfg="$HOME/.safe-chain/config.json" n
+  [ -e "$cfg" ] || cfg="$HOME/.aikido/config.json"
+  [ -e "$cfg" ] || return 1
+  n="$(jq -r 'if type == "object" then [(.malwareListBaseUrl | strings | select(length > 0)),
+    ((.npm, .pip) | objects | (.customRegistries, .minimumPackageAgeExclusions) | arrays | .[] | strings | select(length > 0))] | length
+    else 0 end' "$cfg" 2>/dev/null)"
+  case "$n" in
+    ''|*[!0-9]*) fortkeep_tilde "$cfg"; return 2 ;;
+    0) return 1 ;;
+    *) fortkeep_tilde "$cfg"; return 0 ;;
+  esac
+}
 
 fortkeep_shell_types() {  # the shell types that count on this Mac, one per line
   printf '%s\n' zsh-login zsh clean-zsh-login zsh-interactive

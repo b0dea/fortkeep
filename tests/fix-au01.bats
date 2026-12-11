@@ -37,6 +37,6 @@ au01() { FORTKEEP_REPO="$T" /bin/bash "$T/checks/macos/BL-AU-01.sh" | jq -r .sta
   plutil -insert StartCalendarInterval -json '{"Weekday":1,"Hour":9}' "$L/mine.plist"
   approve apply; fix apply; [ "$status" -eq 0 ]
   [[ "$output" == *"nothing to change: your own weekly update job"*mine* ]]
-  [ ! -e "$(P)" ]; ! grep -q '^bootstrap' "$BATS_TEST_TMPDIR/launchctl.log"
+  [ ! -e "$(P)" ]; run grep -q '^bootstrap' "$BATS_TEST_TMPDIR/launchctl.log"; [ "$status" -eq 1 ]
   [ -z "$(ls "$FORTKEEP_BACKUPS/BL-AU-01" 2>/dev/null)" ]
 }

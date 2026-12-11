@@ -149,8 +149,8 @@ Results stay on your Mac. There is no telemetry, and nothing is uploaded. The fe
 - the Safe Chain checks run Safe Chain's own self-test, and ask npm, through Safe Chain, for its harmless test
   package;
 - the weekly check, if you turn it on, runs `brew update` and `brew vulns`.
-- the weekly update job, if you turn it on, upgrades Homebrew and nuclei's templates and asks Apple for the list of
-  macOS updates; your uv tools and global npm packages too, through Safe Chain, if you turn those on as well.
+- the weekly update job, if you turn it on, upgrades Homebrew formulae and nuclei's templates and asks Apple for the
+  list of macOS updates; your Homebrew casks, uv tools and global npm packages too, if you turn those on as well.
 
 [docs/what-fortkeep-touches.md](docs/what-fortkeep-touches.md) lists every path fortkeep reads and writes, every network
 use, and the macOS privacy prompts a first run may show.

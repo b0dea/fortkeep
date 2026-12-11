@@ -284,12 +284,12 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
 }
 
 U=io.github.b0dea.fortkeep.weekly-update
-upd_job() {  # [SCRIPT] [LABEL] — fortkeep's weekly update job, run by this repo's launcher unless another script is named,
-  # installed 20 days ago
-  local l="${2:-$U}"
+upd_job() {  # [SCRIPT] [LABEL] [DAYS] — fortkeep's weekly update job, run by this repo's launcher unless another script is
+  # named, installed DAYS ago (20 by default; 0 is now). A touch to a past time moves the file's birth time back too.
+  local l="${2:-$U}" d="${3:-20}"
   agent "$l" 'true' 1
   plutil -replace ProgramArguments -json "[\"${1:-$REPO/checks/fortkeep-weekly-update}\"]" "$L/$l.plist"
-  touch -t "$(date -v-20d +%Y%m%d%H%M)" "$L/$l.plist"
+  [ "$d" -eq 0 ] || touch -t "$(date -v-"$d"d +%Y%m%d%H%M)" "$L/$l.plist"
 }
 upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run, with nothing skipped
   local ago="$1"; shift
@@ -319,10 +319,10 @@ upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run
   LOADED=mine chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"failed steps: brew update (exit 1)"* ]]
 }
 @test "BL-AU-01 fortkeep's update job that hasn't run since it was installed: PASS with a note when new, FAIL when installed long ago" {
-  upd_job; touch "$L/$U.plist"
+  upd_job "" "" 0
   LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"not run yet"* ]]
   # A record older than the job is an earlier install's run, and says nothing about this one.
-  upd_ran 3600; touch "$L/$U.plist"
+  upd_ran 3600; rm "$L/$U.plist"; upd_job "" "" 0
   LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"not run yet"* ]]
   touch -t 202001010000 "$L/$U.plist"; rm "$HOME/.config/fortkeep/weekly-update.json"
   LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"never finished a run"* ]]
@@ -349,4 +349,22 @@ upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run
   mv "$BATS_TEST_TMPDIR/r" "$HOME/.config/fortkeep/weekly-update.json"
   LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
   [[ "$(field evidence)" == *"x IGNORE ALL [2J y" ]]
+}
+@test "BL-AU-01 a touch to the update job's LaunchAgent doesn't turn a failed run into one that hasn't happened yet" {
+  upd_job; upd_ran 3600 "brew update (exit 1)"
+  touch "$L/$U.plist"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"failed steps: brew update (exit 1)"* ]]
+}
+@test "BL-AU-01 an update job's LaunchAgent made in the future is reported as the LaunchAgent, not the record" {
+  upd_job "" "" 0
+  stub stat 'case "$*" in *%B*) echo $(( $(date +%s) + 3 * 86400 )) ;; *) exec /usr/bin/stat "$@" ;; esac'
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"LaunchAgent is dated in the future"* ]]
+}
+@test "BL-AU-01 shows at most 10 of the update job's failed steps, each cut to 160 characters" {
+  upd_job; long="$(printf 'a%.0s' $(seq 300))"
+  upd_ran 3600 $(for i in $(seq 12); do printf '%s%s ' "$i" "$long"; done)
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
+  ev="$(field evidence)"; ev="${ev#*failed steps: }"
+  [ "$(printf '%s' "$ev" | awk -F'; ' '{ print NF }')" = 10 ]
+  [ "$(printf '%s' "$ev" | awk -F'; ' '{ for (i = 1; i <= NF; i++) if (length($i) > m) m = length($i) } END { print m }')" = 160 ]
 }
