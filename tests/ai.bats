@@ -191,6 +191,11 @@ good_managed() {
   root_stat; good_managed
   chk BL-AI-04; [ "$(field status)" = PASS ]
 }
+@test "BL-AI-04 a managed hook that lets the call through when the hook itself fails → FAIL" {
+  root_stat; good_managed
+  jq 'del(.hooks.PreToolUse[0].hooks[0].onFailure)' "$(managed)" > "$BATS_TEST_TMPDIR/m"; mv "$BATS_TEST_TMPDIR/m" "$(managed)"
+  chk BL-AI-04; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *onFailure* ]]
+}
 @test "BL-AI-04 a hook command of bash plus a quoted root-owned guard path → PASS" {
   root_stat; good_managed
   g="$FORTKEEP_SYSROOT/usr/local/lib/safe-chain-agent/agent-guard.sh"

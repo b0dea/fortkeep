@@ -53,6 +53,8 @@ if [ "$json" -eq 1 ]; then
     done <<EOT
 $hooks
 EOT
+    [ -z "$(fortkeep_tool_hooks "$m" Bash open; fortkeep_tool_hooks "$m" Write open)" ] \
+      || bad="$bad A pre-command hook lets the call go ahead when the hook itself is missing, stops with an error or runs out of time: repeat the lesson's steps, which install the settings with \"onFailure\": \"block\" on the hook."
   fi
 fi
 # Updating only your own copy of a guard leaves the root copy stale: the same file name must mean the same bytes.
