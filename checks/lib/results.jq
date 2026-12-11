@@ -17,3 +17,16 @@ def ordered($ctl): sort_by((group($ctl) | group_rank), (.status | status_rank), 
 
 def tally: group_by(.status) | map({status: .[0].status, count: length});  # results → how many of each status
 def tally_text: tally | map("\(.status) \(.count)") | join(" · ");          # "FAIL 2 · PASS 40"
+
+def count(f): [.[] | select(f)] | length;
+# The score in words, as the Terminal and the posture summary both show it: [text, kind] pairs, "52 of 66 met" first,
+# then each count that isn't zero. Met is PASS, out of the controls that apply (all but NA); an urgent FAIL counts as
+# urgent, not as "to fix". kind: met, urgent, fail, error, accepted or na.
+def score_parts($ctl):
+  [.[] | select(.status != "NA")] as $apply
+  | [["\($apply | count(.status == "PASS")) of \($apply | length) met", "met"],
+     (count(urgent($ctl)) | select(. > 0) | ["\(.) urgent", "urgent"]),
+     (count(.status == "FAIL" and (urgent($ctl) | not)) | select(. > 0) | ["\(.) to fix", "fail"]),
+     (count(.status == "ERROR") | select(. > 0) | ["\(.) couldn't check", "error"]),
+     (count(.status == "ACCEPTED") | select(. > 0) | ["\(.) accepted", "accepted"]),
+     (count(.status == "NA") | select(. > 0) | ["\(.) don't apply", "na"])];

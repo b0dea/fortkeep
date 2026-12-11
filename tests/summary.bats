@@ -214,14 +214,43 @@ fake_browser() {  # BODY
   grep -q 'Posture report (self-reported)' "$H"
   [ "$(line 'holds file names and paths from this Mac' "$A")" -lt "$(line '| Person |' "$A")" ]
   grep -q 'meant for the person and the people they trust' "$H"
-  grep -qF '| BL-OS-02 | Firewall | FAIL | admin step | /Users/x/<b>&"q" | n<i>&"z" |' "$A"
-  grep -qF '| BL-RC-02 | Hook | ACCEPTED | script |  | Reason: private reason |' "$A"
-  grep -qF '<td class="ev">/Users/x/&lt;b&gt;&amp;&quot;q&quot;</td><td class="nt">n&lt;i&gt;&amp;&quot;z&quot;</td>' "$H"
-  grep -qF '<td class="nt">Reason: private reason</td>' "$H"
+  grep -qF -- '- **BL-OS-02 · Firewall** · FAIL · fix: admin step' "$A"
+  grep -qF -- '  - Found: /Users/x/<b>&"q"' "$A"; grep -qF -- '  - Note: n<i>&"z"' "$A"
+  grep -qF -- '- **BL-RC-02 · Hook** · ACCEPTED · fix: script' "$A"; grep -qF -- '  - Reason: private reason' "$A"
+  grep -qF '<span class="lbl">Found</span><p>/<wbr>Users/<wbr>x/<wbr>&lt;b&gt;&amp;&quot;q&quot;</p>' "$H"
+  grep -qF '<span class="lbl">Note</span><p>n&lt;i&gt;&amp;&quot;z&quot;</p>' "$H"
+  grep -qF '<span class="lbl">Reason</span><p>private reason</p>' "$H"
+  grep -qF '<span class="tag">Fix: admin step</span>' "$H"
   [ "$(grep -c -e "<b>&" -e "n<i>" "$H")" = 0 ]
-  [ "$(sed -n "/^## Details/,\$p" "$A" | grep -c -e BL-OS-01 -e OV-PX-01)" = 0 ]  # PASS and NA stay one line
+  # PASS and NA stay one line, in the full list only
+  [ "$(sed -n '/^## What needs attention/,/^## All controls/p' "$A" | grep -c -e BL-OS-01 -e OV-PX-01)" = 0 ]
+  [ "$(grep -o '<section class="attention">.*</section>' "$H" | grep -c -e BL-OS-01 -e OV-PX-01)" = 0 ]
   "$REPO/summary/build.sh" --name "Test Person"
   for f in "$R/posture-summary.md" "$R/posture-summary.html"; do
-    [ "$(grep -c -e /Users/x -e 'n<i>' -e 'n&lt;i' -e 'Details' "$f")" = 0 ]
+    [ "$(grep -c -e /Users/x -e 'n<i>' -e 'n&lt;i' -e 'What needs attention' "$f")" = 0 ]
   done
+}
+
+@test "the detailed report puts what needs attention before the full list, and keeps a long path in a note whole" {
+  P="/Users/someone/dev/Repositories/Company/a-rather-long-repository-name/.github/workflows/payload-scan-gate.yml:36"
+  jq --arg p "$P" '.results[0].note = "look at \($p) first"' "$R/results.json" > "$R/r.tmp" && mv "$R/r.tmp" "$R/results.json"
+  "$REPO/summary/build.sh" --detail --name "Test Person"
+  A="$R/posture-report.md"; H="$R/posture-report.html"
+  [ "$(line '^## What needs attention' "$A")" -lt "$(line '^## All controls' "$A")" ]
+  [ "$(line '<h2>What needs attention' "$H")" -lt "$(line '<h2>All controls' "$H")" ]
+  grep -qF "  - Note: look at $P first" "$A"
+  sed 's/<wbr>//g' "$H" | grep -qF "<p>look at $P first</p>"
+  grep -qF 'Repositories/<wbr>Company/<wbr>a-rather-long-repository-name/<wbr>' "$H"
+}
+
+@test "the header shows the check time as a date in UTC and the score in the Terminal's words, the tally by what matters" {
+  "$REPO/summary/build.sh" --name "Test Person"
+  A="$R/posture-summary.md"; H="$R/posture-summary.html"
+  grep -q '| Checked | 16 October 2026, 05:00 UTC |' "$A"
+  grep -q '| Run | 20261016T050000Z |' "$A"
+  grep -q '| Result | 1 of 3 met · 1 to fix · 1 accepted · 1 don.t apply |' "$A"
+  grep -qF '<dd>16 October 2026, 05:00 UTC</dd>' "$H"
+  grep -qF '<p class="headline"><b>1 of 3 met</b>' "$H"
+  grep -qF 'style="width:33.3%"' "$H"
+  [ "$(grep -o 'class="pill [a-z]*"' "$H" | head -4 | tr '\n' ' ')" = 'class="pill fail" class="pill accepted" class="pill na" class="pill pass" ' ]
 }
