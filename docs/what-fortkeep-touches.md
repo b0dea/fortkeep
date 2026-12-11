@@ -44,6 +44,12 @@ looks at. In short:
   `~/Documents` and `~/Downloads` (BL-SE-03, GD-RC-01), plus your code folders (GD-RC-01 lists them).
 - **A folder you ask about:** `/scan` and `fortkeep scan` read the git repos in the one folder you name: their
   files (tracked or not, except node_modules), git hooks and commit history. Nothing from them runs.
+- **One thing you ask about:** `/investigate` and `fortkeep inspect` read facts about one process (its command line,
+  with values that look like secrets hidden, its parents, folder, connections and signature), one file or app (its
+  type, size, owner, dates, SHA-256, signature, quarantine mark and recorded download origin, never its contents),
+  one launch item (its plist's program, arguments and schedule, the names of its environment variables but not their
+  values, and launchd's state for it), the programs listening for connections, and what was added lately (launch
+  items, privileged helpers, apps and `/Library/Receipts/InstallHistory.plist`). A path in a private folder is refused.
 - **fortkeep's own state:** everything listed under "What it writes" below.
 
 Folders in `private-paths` are never read, listed or searched, by the checks or by the agent. When one is skipped,

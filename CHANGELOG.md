@@ -3,6 +3,16 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **New skill: `/investigate`.** When something looks odd, such as a process, app or launch item you don't recognise,
+  a new item since your baseline, or a lower-confidence finding, the agent can now look closer, one step at a time,
+  and tell you whether it looks expected, with the facts behind its verdict. It only reads: it never stops, removes
+  or uploads anything, never opens a file's contents, and hides values in command lines that look like secrets.
+- **New command: `fortkeep inspect`.** The same facts in the Terminal: a process, a file or app (signature, SHA-256,
+  which app downloaded it and from where), a launch item, every program listening for connections, or what was
+  installed lately.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed

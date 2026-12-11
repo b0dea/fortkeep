@@ -71,3 +71,4 @@ settings, skip steps 1–4 and go to "New overlays" below.
 6. What next, as one question. Options: `Fix them one at a time` (`/fix`; only when there is a FAIL or ERROR),
    `Make a summary to share` (`/summary`), `Scan a repo before opening it` (`/scan`), and `Change my settings`
    (repeats the set-up in section 1, for example to add a private folder). Run the skill the person picks.
+   To look closer at one result, a new item a baseline check names, or a lower-confidence finding, use `/investigate`.

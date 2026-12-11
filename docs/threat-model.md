@@ -29,6 +29,9 @@ write them, with arguments fortkeep validates:
   private folder, its answer to the question naming that folder);
 - `checks/scan.sh`, which scans one folder the person names for signs of a poisoned repo: read-only, it runs nothing
   from the folder, and refuses a private folder, `/`, the home folder and the folders above it;
+- `checks/inspect.sh`, which prints facts about one process, file, launch item, the listening programs or recent
+  installs: read-only, never a file's contents, with values that look like secrets hidden, and refusing a private
+  folder. The agent may learn the names, paths and hashes it prints, but has no tool that sends them off the Mac;
 - `summary/name.sh` and `summary/build.sh`;
 - `fixes/macos/<ID>.sh apply` and `undo`, which the agent asks before running. A fix is refused while the agent is in
   bypass, auto or accept-edits mode, where it would run without the person's prompt.

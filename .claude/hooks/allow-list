@@ -17,6 +17,13 @@ checks/ask.sh ID accept TEXT
 checks/ask.sh private add FOLDER
 checks/show.sh FILE
 checks/scan.sh FOLDER
+checks/inspect.sh process PID
+checks/inspect.sh file PATH
+checks/inspect.sh launch LABEL
+checks/inspect.sh launch PATH
+checks/inspect.sh listeners
+checks/inspect.sh recent
+checks/inspect.sh recent DAYS
 summary/name.sh
 summary/build.sh --name TEXT
 fixes/macos/FIX.sh apply|undo
