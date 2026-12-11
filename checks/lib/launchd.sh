@@ -18,12 +18,13 @@ fortkeep_agent_weekly() {  # PLIST — true if StartCalendarInterval (dict or ar
     | if type == "array" then any(.[]; type == "object" and has("Weekday")) else type == "object" and has("Weekday") end' >/dev/null 2>&1
 }
 
-fortkeep_agent_script() {  # PLIST — the file the job runs (the script, when a shell runs it; none for sh -c)
+fortkeep_agent_script() {  # PLIST — the file the job runs (the script, when a shell runs it; none for sh -c). launchd
+  # runs Program when it is set, with ProgramArguments as its arguments.
   plutil -convert json -o - "$1" 2>/dev/null | jq -er '(.ProgramArguments // []) as $a
-    | if ($a[0] // "" | split("/") | last | IN("sh", "bash", "zsh")) and ($a[1] // null) != null then
+    | if (.Program // $a[0] // "" | split("/") | last | IN("sh", "bash", "zsh")) and ($a[1] // null) != null then
         (first($a[1:][] | select(startswith("-") | not) // empty) // empty) as $s
         | if any($a[1:][]; test("^-[a-zA-Z]*c$")) then empty else $s end
-      else ($a[0] // .Program // empty) end'
+      else (.Program // $a[0] // empty) end'
 }
 
 fortkeep_agent_command() {  # PLIST — the inline command of a shell job run with -c (or -lc), else nothing

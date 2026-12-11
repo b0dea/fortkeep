@@ -30,8 +30,10 @@ write them, with arguments fortkeep validates:
 - `checks/scan.sh`, which scans one folder the person names for signs of a poisoned repo: read-only, it runs nothing
   from the folder, and refuses a private folder, `/`, the home folder and the folders above it;
 - `checks/inspect.sh`, which prints facts about one process, file, launch item, the listening programs or recent
-  installs: read-only, never a file's contents, with values that look like secrets hidden, and refusing a private
-  folder. The agent may learn the names, paths and hashes it prints, but has no tool that sends them off the Mac;
+  installs: read-only, never a file's contents, with values hidden unless they are clearly not secret. It refuses
+  what the read tools refuse (a private folder, the fix backups, the private list, the approval tokens, `.git`),
+  checked by spelling, case, links and physical path, and hashes a file only through the one open it checked. The
+  agent may learn the names, paths and hashes it prints, but has no tool that sends them off the Mac;
 - `summary/name.sh` and `summary/build.sh`;
 - `fixes/macos/<ID>.sh apply` and `undo`, which the agent asks before running. A fix is refused while the agent is in
   bypass, auto or accept-edits mode, where it would run without the person's prompt.
@@ -198,6 +200,9 @@ People's Macs run signed releases: version tags signed by a maintainer whose SSH
   whether it fetches or runs code. Only the rule it matched is printed, never its content.
 - **Private folders by spelling.** Some older callers of `fortkeep_is_private`, `fortkeep_walk` among them, compare
   paths by spelling only, so a private folder reached through another spelling of its path may be read.
+- **The inspector's signature check** (`checks/inspect.sh file`) reads the file by its path after the private check:
+  a file swapped in that moment for a link into a private folder could have its signer named, never its contents or
+  hash, which are read through the one open that was checked.
 - **The weekly run** happens while the Mac is busy: OV-TP-02 can time out there, and BL-RC-03 can't read zsh aliases
   there.
 - **Signed releases.** No test yet covers refusing a release tag signed with a PGP key instead of an SSH key.

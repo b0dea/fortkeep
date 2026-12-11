@@ -1,7 +1,7 @@
 load helpers
 
 # checks/inspect.sh KIND TARGET: read-only facts for the /investigate skill. Every tool it runs is a stub here, except
-# stat, file, shasum, plutil and date, which read the test's own files.
+# stat, file, plutil and date, which read the test's own files.
 setup() {
   setup_env
   mkdir -p "$HOME/bin" "$HOME/work" "$HOME/Library/LaunchAgents" "$FORTKEEP_SYSROOT/Library/LaunchDaemons" \
@@ -19,13 +19,20 @@ while IFS="|" read -r pid ppid user comm args ucomm file; do
   exit 0
 done < "$BATS_TEST_TMPDIR/procs"; exit 1'
   : > "$BATS_TEST_TMPDIR/procs"
+  # lsof: the program file (with its inode, or $LSOF_INODE) of your own processes, the folder, and the sockets, numeric
+  # only when asked with -nP.
   stub lsof 'touch "$BATS_TEST_TMPDIR/ran"; p="$(printf "%s\n" "$*" | sed -n "s/.*-p \([0-9]*\).*/\1/p")"; case "$*" in
   *"-d txt"*) while IFS="|" read -r pid _ user comm _ _ file; do
-      [ "$pid" = "$p" ] && [ "$user" = "$(id -un)" ] && printf "p%s\nftxt\nn%s\n" "$p" "${file:-$comm}"; done < "$BATS_TEST_TMPDIR/procs" ;;
+      [ "$pid" = "$p" ] && [ "$user" = "$(id -un)" ] || continue
+      f="${file:-$comm}"; printf "p%s\nftxt\ni%s\nn%s\n" "$p" "${LSOF_INODE:-$(/usr/bin/stat -f %i "$f" 2>/dev/null || echo 0)}" "$f"
+    done < "$BATS_TEST_TMPDIR/procs" ;;
   *"-d cwd"*) printf "p500\nfcwd\nn%s\n" "${LSOF_CWD:-$HOME/work}" ;;
-  *" -i "*) printf "p500\nf12\nPTCP\nn127.0.0.1:51000->203.0.113.9:443\nTST=ESTABLISHED\nf13\nPTCP\nn*:8080\nTST=LISTEN\n" ;;
+  *" -nP "*) printf "p500\nf12\nPTCP\nn127.0.0.1:51000->203.0.113.9:443\nTST=ESTABLISHED\nf13\nPTCP\nn*:8080\nTST=LISTEN\n" ;;
+  *" -i "*) printf "p500\nf12\nPTCP\nnlocalhost:51000->example.net:https\nTST=ESTABLISHED\n" ;;
 esac'
-  stub codesign 'touch "$BATS_TEST_TMPDIR/ran"; [ -z "${UNSIGNED:-}" ] || { echo "$3: code object is not signed at all" >&2; exit 1; }
+  # codesign: a Developer ID signature, none with $UNSIGNED, slow with $SLOW; each run leaves codesign-ran.
+  stub codesign 'touch "$BATS_TEST_TMPDIR/ran" "$BATS_TEST_TMPDIR/codesign-ran"; [ -z "${SLOW:-}" ] || sleep 5
+[ -z "${UNSIGNED:-}" ] || { echo "$3: code object is not signed at all" >&2; exit 1; }
 case "$*" in *--verify*) exit 0 ;; esac
 printf "Identifier=com.example.tool\nAuthority=Developer ID Application: Example Ltd (ABCDE12345)\nAuthority=Developer ID Certification Authority\nAuthority=Apple Root CA\nTeamIdentifier=ABCDE12345\n" >&2'
   stub xattr 'touch "$BATS_TEST_TMPDIR/ran"; [ -n "${QUAR:-}" ] || exit 1; echo "$QUAR"'
@@ -41,17 +48,24 @@ esac'
   stub netstat "touch \"\$BATS_TEST_TMPDIR/ran\"; cat '$REPO/tests/fixtures/netstat-named.txt'"
 }
 I="$BATS_TEST_DIRNAME/../checks/inspect.sh"
+REFUSED="Refused: that path is private (a private folder, or a fortkeep file the agent may not read)."
 has() { printf '%s\n' "$output" | grep -qxF -- "$1" || { echo "no line: $1"; echo "$output"; return 1; }; }
+hasnt() { local s; for s in "$@"; do [[ "$output" != *"$s"* ]] || { echo "shown: $s"; echo "$output"; return 1; }; done; }
 agent() {  # FILE LABEL ARGS_XML [MORE_XML] — a LaunchAgent plist
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>%s</string><key>ProgramArguments</key><array>%s</array>%s</dict></plist>\n' \
     "$2" "$3" "${4:-}" > "$1"
 }
+app() {  # BUNDLE EXECUTABLE — an app bundle with an Info.plist naming its program
+  mkdir -p "$1/Contents/MacOS"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.tool</string><key>CFBundleShortVersionString</key><string>1.2</string><key>CFBundleVersion</key><string>34</string><key>CFBundleExecutable</key><string>%s</string></dict></plist>\n' "$2" > "$1/Contents/Info.plist"
+}
+me() { id -un; }
 
 @test "process: program, masked command line, user, parents, folder, sockets and signature" {
   printf '#!/bin/sh\n' > "$HOME/bin/tool"
   cat > "$BATS_TEST_TMPDIR/procs" <<EOF
-500|100|$(id -un)|$HOME/bin/tool|$HOME/bin/tool serve --token ghp_abcdefghijklmnopqrstuvwxyz0123 --port 8080 https://user:pw@example.com/dl/f.zip?sig=SECRETQ API_KEY=hunter2 -pS3cret -u alice:S3cretPw -H Authorization: Basic dXNlcjpwYXNz --bind localhost:8080 me@host
-100|1|$(id -un)|/bin/zsh|-zsh
+500|100|$(me)|$HOME/bin/tool|$HOME/bin/tool serve --token ghp_abcdefghijklmnopqrstuvwxyz0123 --port 8080 https://user:pw@example.com/dl/f.zip?sig=SECRETQ API_KEY=hunter2 -pS3cret -u alice:S3cretPw -H Authorization: Basic dXNlcjpwYXNz --bind localhost:8080 me@host
+100|1|$(me)|/bin/zsh|-zsh
 1|0|root|/sbin/launchd|/sbin/launchd
 EOF
   run "$I" process 500
@@ -66,24 +80,56 @@ EOF
   has "  TCP 127.0.0.1:51000->203.0.113.9:443 (ESTABLISHED)"
   has "Signed by: Developer ID Application: Example Ltd (ABCDE12345) > Developer ID Certification Authority > Apple Root CA"
   has "Team ID: ABCDE12345"
-  for s in ghp_ hunter2 SECRETQ S3cret pw@ alice dXNl; do [[ "$output" != *"$s"* ]] || { echo "leaked $s"; return 1; }; done
-  # Another user's process: what can't be read without admin is said, not guessed.
+  hasnt ghp_ hunter2 SECRETQ S3cret pw@ alice dXNl
+  # Another account's process: what can't be read without admin is said, not guessed.
   run "$I" process 1
   [ "$status" -eq 0 ]; has "Started by: nothing: it is launchd, which starts everything else"
   [[ "$output" == *"Network: not readable"* ]]
 }
-@test "process: a program posing as another by the name it gives itself is shown as the file it runs" {
+@test "process: the program is the file it runs, confirmed only for your own processes, and signed only when confirmed" {
   mkdir -p "$HOME/.cache/x"; printf '#!/bin/sh\n' > "$HOME/.cache/x/agent"
   F=/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
-  printf '600|1|%s|%s|%s|Finder|%s\n601|1|root|%s|%s|sleep\n' "$(id -un)" "$F" "$F" "$HOME/.cache/x/agent" "$F" "$F" > "$BATS_TEST_TMPDIR/procs"
+  printf '600|1|%s|%s|%s||%s\n601|1|root|%s|%s|Finder\n' "$(me)" "$F" "$F" "$HOME/.cache/x/agent" "$F" "$F" > "$BATS_TEST_TMPDIR/procs"
   run "$I" process 600
   [ "$status" -eq 0 ]; has "Program: ~/.cache/x/agent"; has "Name it gives itself: $F"; has "Signature: signed"
-  # Another user's process: only the kernel's name for the file can be checked, and it doesn't match.
+  # Another account's process naming itself after Finder, with a kernel name that matches: still not confirmed.
   run "$I" process 601
-  [ "$status" -eq 0 ]; has "Program: unknown: it calls itself $F, but the kernel names the file it runs sleep"
-  [[ "$output" != *"Signature:"* ]]
+  [ "$status" -eq 0 ]
+  has "Program: not confirmed: it runs as root, and without admin macOS's own tools can't show which file another account's process runs. It calls itself $F; the kernel names its file Finder (first 16 letters)"
+  hasnt "Signature:" "Signed by"
+  # The file at the path now isn't the one running: no signature is given for it.
+  LSOF_INODE=1 run "$I" process 600
+  [ "$status" -eq 0 ]; has "Program file: the file at that path now is not the one running (replaced or deleted since it started), so no signature is given for it"
+  hasnt "Signature:"
 }
-@test "file: type, size, owner, times, hash, signature, quarantine and origin, never contents or a URL's query" {
+@test "process: a shell or interpreter is named, with its inline code counted and its script file given" {
+  printf '700|1|%s|/bin/sh|/bin/sh -c echo hi there\n701|1|%s|/usr/bin/env|/usr/bin/env FOO=1 python3 -u %s/bin/job.py --fast\n' "$(me)" "$(me)" "$HOME" > "$BATS_TEST_TMPDIR/procs"
+  run "$I" process 700
+  [ "$status" -eq 0 ]
+  has "Interpreter: sh: its signature only says the interpreter is genuine, not what it runs"
+  has "Inline code: 1 argument(s) after -c or -e (not shown): for a shell or interpreter, code it runs"
+  run "$I" process 701
+  [ "$status" -eq 0 ]; has "Interpreter: python3: its signature only says the interpreter is genuine, not what it runs"
+  has "Script file: ~/bin/job.py; inspect it next"
+}
+@test "command lines: values are hidden unless they are clearly not secret" {
+  args="/opt/t/tool -p hunter2pw -a redispass1 -k apikey99x -P Pwd1234x --pw x7secret --pin 4821 --otp 482193"
+  args="$args DB_PW=dbpw42x MYSQL_ROOT=root42pw pass:12345 env:MYSECRETVAR --set=pw=setpw1x 734190"
+  args="$args https://h.example/reset/hunter9pw https://h.example/key/HUNTERABCDEFGHIJ1 qwertyuiopasdfghjklzxcvbnmqq"
+  args="$args /tmp/tok_ghp_abcdefghij/x serve --port 8080 --bind localhost:8080 me@host.example 10.0.0.1 v1.2.3"
+  args="$args python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end"
+  printf '500|1|%s|/opt/t/tool|%s\n' "$(me)" "$args" > "$BATS_TEST_TMPDIR/procs"
+  run "$I" process 500
+  [ "$status" -eq 0 ]
+  hasnt hunter2pw redispass1 apikey99x Pwd1234x x7secret 4821 482193 dbpw42x root42pw pass:1 MYSECRETVAR setpw1x 734190 \
+    hunter9pw HUNTERABC qwertyuiop ghp_abc
+  for s in " -p [hidden: 9 characters]" " --pin [hidden: 4 characters]" " DB_PW=[hidden: 7 characters]" " MYSQL_ROOT=[hidden: 8 characters]" \
+    " --set=pw=[hidden: 7 characters]" " https://h.example/reset/[hidden]" " /tmp/[hidden]/x" " serve --port 8080 --bind localhost:8080" \
+    " me@host.example 10.0.0.1 v1.2.3 python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end"; do
+    [[ "$output" == *"$s"* ]] || { echo "not shown: $s"; echo "$output"; return 1; }
+  done
+}
+@test "file: type, size, owner, times, signature, quarantine and origin, never contents or a URL's query" {
   f="$HOME/Downloads/report.txt"; mkdir -p "${f%/*}"; printf 'FORTKEEP-MARKER-7731\n' > "$f"
   UNSIGNED=1 QUAR='0083;65a1b2c3;Safari;5F1D2C3B-0000-4000-8000-000000000000' \
     FROMS='(\n    "https://u:p@dl.example.com/files/report.txt?token=SECRETQ&x=1",\n    "https://example.com/page#frag",\n    "From: someone <a@example.com>"\n)' \
@@ -93,36 +139,70 @@ EOF
   has "Kind: file"
   has "Type: text/plain"
   has "Size: 21 bytes"
-  has "SHA-256: $(shasum -a 256 "$f" | cut -d' ' -f1)"
+  has "SHA-256: not given for this kind of file (only programs, scripts, installers and archives)"
   has "Signature: not signed"
   has "Quarantine: set by Safari on $(date -r $((16#65a1b2c3)) '+%Y-%m-%d %H:%M') (flags 0083): macOS marked it as downloaded"
   has "Downloaded from: https://dl.example.com/files/report.txt"
   has "Download page: https://example.com/page"
   has "Other origins: 1, such as a mail message (not shown)"
-  for s in MARKER SECRETQ token= frag someone u:p; do [[ "$output" != *"$s"* ]] || { echo "leaked $s"; return 1; }; done
+  hasnt MARKER SECRETQ token= frag someone u:p
+}
+@test "file: a SHA-256 only for programs, scripts, installers and archives, never for a secret's name or a hard-linked file" {
+  printf '#!/bin/sh\necho hi\n' > "$HOME/bin/run.sh"; printf 'plain' > "$HOME/notes.txt"; printf 'x' > "$HOME/a.dmg"
+  run "$I" file "$HOME/bin/run.sh"; has "SHA-256: $(shasum -a 256 "$HOME/bin/run.sh" | cut -d' ' -f1)"
+  run "$I" file "$HOME/a.dmg"; has "SHA-256: $(shasum -a 256 "$HOME/a.dmg" | cut -d' ' -f1)"
+  run "$I" file "$HOME/notes.txt"; has "SHA-256: not given for this kind of file (only programs, scripts, installers and archives)"
+  cp "$HOME/bin/run.sh" "$HOME/bin/id_deploy"
+  run "$I" file "$HOME/bin/id_deploy"; has "SHA-256: not given: its name says it may hold a secret"
+  ln "$HOME/bin/run.sh" "$HOME/run-link.sh"
+  run "$I" file "$HOME/bin/run.sh"; has "SHA-256: not given: the file has other names (hard links), and one may be private"
 }
 @test "file: an app gives its bundle id, version, program and signature" {
-  a="$HOME/Applications/Tool.app"; mkdir -p "$a/Contents/MacOS"; printf 'x' > "$a/Contents/MacOS/Tool"
-  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.tool</string><key>CFBundleShortVersionString</key><string>1.2</string><key>CFBundleVersion</key><string>34</string><key>CFBundleExecutable</key><string>Tool</string></dict></plist>\n' > "$a/Contents/Info.plist"
+  a="$HOME/Applications/Tool.app"; app "$a" Tool; printf 'x' > "$a/Contents/MacOS/Tool"; chmod +x "$a/Contents/MacOS/Tool"
   run "$I" file "$a"
   [ "$status" -eq 0 ]
   has "Kind: app"; has "Bundle ID: com.example.tool"; has "Version: 1.2 (34)"; has "Program: Contents/MacOS/Tool"
+  has "SHA-256: $(shasum -a 256 "$a/Contents/MacOS/Tool" | cut -d' ' -f1)"
   has "Signature: signed"; has "Signature verifies: yes"; has "Quarantine: none: macOS hasn't marked it as downloaded, or the mark was removed"
 }
-@test "a private path is refused and nothing in it is named, by its own spelling or through a link" {
+@test "file: a placeholder for a cloud file is not read, so macOS doesn't download it" {
+  f="$HOME/cloud.bin"; printf '#!/bin/sh\n' > "$f"; chmod +x "$f"
+  stub stat '[ "$1 $2 $3" = "-f %Sf '"$f"'" ] && { echo compressed,dataless; exit 0; }; exec /usr/bin/stat "$@"'
+  run "$I" file "$f"
+  [ "$status" -eq 0 ]
+  has "Kind: a placeholder: the file is kept in the cloud and isn't on this Mac, so its type, hash and signature were not read (reading it would download it)"
+  hasnt "SHA-256" "Type:" "Signature"
+  [ ! -e "$BATS_TEST_TMPDIR/codesign-ran" ]
+}
+@test "slow commands are cut off: a path that doesn't answer, and codesign" {
+  printf '#!/bin/sh\n' > "$HOME/bin/tool"
+  SLOW=1 FORTKEEP_INSPECT_LIMIT=1 run "$I" file "$HOME/bin/tool"
+  [ "$status" -eq 0 ]; has "Signature: couldn't read (codesign timed out after 1s)"
+  stub stat '[ "$1 $2" = "-f %d" ] && sleep 5; exec /usr/bin/stat "$@"'
+  FORTKEEP_INSPECT_LIMIT=1 run "$I" file "$HOME/bin/tool"
+  [ "$status" -eq 1 ]; [[ "$output" == *"didn't answer within 1s"* ]]
+}
+@test "a private path is refused and nothing in it is named, by its own spelling, through a link or inside an app" {
   mkdir -p "$HOME/Secret/client"; printf 'x' > "$HOME/Secret/client/plan.pdf"; ln -s "$HOME/Secret" "$HOME/link"
   echo "~/Secret" > "$FORTKEEP_PRIVATE_PATHS"
   for p in "$HOME/Secret/client/plan.pdf" "~/Secret/client" "$HOME/link/client/plan.pdf" "$HOME/SECRET/client" "$HOME/link"; do
     run "$I" file "$p"
     [ "$status" -eq 3 ] || { echo "not refused: $p ($status)"; return 1; }
-    [ "$output" = "Refused: that is in a private folder. A private folder was excluded." ]
+    [ "$output" = "$REFUSED" ]
   done
-  printf '500|1|%s|%s|%s --in %s\n' "$(id -un)" "$HOME/Secret/client/run" "$HOME/Secret/client/run" "$HOME/Secret/client/plan.pdf" > "$BATS_TEST_TMPDIR/procs"
+  # An app whose program leads into a private folder.
+  a="$HOME/Downloads/Evil.app"; app "$a" Evil; ln -s "$HOME/Secret/client/plan.pdf" "$a/Contents/MacOS/Evil"
+  run "$I" file "$a"; [ "$status" -eq 3 ]; [ "$output" = "$REFUSED" ]
+  # A process: its program (no signature for it), its arguments (also as file:// and @path) and, when it works in a
+  # private folder, its relative names.
+  printf '#!/bin/sh\n' > "$HOME/Secret/client/run"
+  printf '500|1|%s|%s|%s --in %s --cfg file://%s/Secret/client/x.json -d @%s/Secret/client/body x=@%s/Secret/client/y\n' \
+    "$(me)" "$HOME/Secret/client/run" "$HOME/Secret/client/run" "$HOME/Secret/client/plan.pdf" "$HOME" "$HOME" "$HOME" > "$BATS_TEST_TMPDIR/procs"
   run "$I" process 500
-  [ "$status" -eq 0 ]; has "Program: in a private folder (not shown)"; has "Command line: [a private folder] --in [a private folder]"
-  [[ "$output" != *client* ]]
-  # Working in a private folder: relative names in its command line may be inside it.
-  printf '500|1|%s|/usr/local/bin/node|node server.js --config config/acme.json --port 3000\n' "$(id -un)" > "$BATS_TEST_TMPDIR/procs"
+  [ "$status" -eq 0 ]; has "Program: in a private folder (not shown)"
+  has "Command line: [a private folder] --in [a private folder] --cfg file://[a private folder] -d @[a private folder] x=@[a private folder]"
+  hasnt client "Signature:"
+  printf '500|1|%s|/usr/local/bin/node|node server.js --config config/acme.json --port 3000||/usr/local/bin/node\n' "$(me)" > "$BATS_TEST_TMPDIR/procs"
   LSOF_CWD="$HOME/Secret/client" run "$I" process 500
   [ "$status" -eq 0 ]; has "Command line: node [hidden: 9 characters] --config [hidden: 16 characters] --port 3000"
   has "Folder: in a private folder (not shown)"
@@ -133,10 +213,20 @@ EOF
   agent "$HOME/Secret/linked.plist" com.example.linked '<string>/bin/echo</string><string>acme</string>'
   ln -s "$HOME/Secret/linked.plist" "$HOME/Library/LaunchAgents/com.example.linked.plist"
   run "$I" launch com.example.linked
-  [ "$status" -eq 1 ]; [[ "$output" != *acme* ]]; [[ "$output" == *"A private folder was excluded."* ]]
+  [ "$status" -eq 1 ]; hasnt acme; [[ "$output" == *"A private folder was excluded."* ]]
   touch "$HOME/Library/LaunchAgents/com.example.new.plist"; echo "~/Library/LaunchAgents" >> "$FORTKEEP_PRIVATE_PATHS"
   run "$I" recent
-  [ "$status" -eq 0 ]; [[ "$output" != *com.example.new* ]]; [ "${lines[${#lines[@]}-1]}" = "A private folder was excluded." ]
+  [ "$status" -eq 0 ]; hasnt com.example.new; [ "${lines[${#lines[@]}-1]}" = "A private folder was excluded." ]
+}
+@test "fortkeep's own files the agent may not read are refused: the private list, the approval tokens, .git" {
+  echo "~/Secret" > "$FORTKEEP_PRIVATE_PATHS"
+  mkdir -p "$FORTKEEP_REPORTS/.approvals"; printf 'x' > "$FORTKEEP_REPORTS/.approvals/BL-RC-01.apply"
+  for p in "$FORTKEEP_PRIVATE_PATHS" "$FORTKEEP_REPORTS/.approvals/BL-RC-01.apply" "$REPO/.git"; do
+    run "$I" file "$p"
+    [ "$status" -eq 3 ] || { echo "not refused: $p ($status)"; return 1; }
+    [ "$output" = "$REFUSED" ]
+  done
+  run "$I" file "$REPO/checks/inspect.sh"; [ "$status" -eq 0 ]
 }
 @test "launch: plist, what it runs, when, whether it is loaded and turned off; arguments masked, environment values never shown" {
   agent "$HOME/Library/LaunchAgents/com.example.agent.plist" com.example.agent \
@@ -146,30 +236,52 @@ EOF
     run "$I" launch "$t"
     [ "$status" -eq 0 ]
     has "Label: com.example.agent"; has "Plist: ~/Library/LaunchAgents/com.example.agent.plist"
-    has "Arguments: /bin/sh -c [hidden: 16 characters]"; has "Inline shell code: yes, 16 characters (not shown)"
+    has "Arguments: /bin/sh -c [hidden: 16 characters]"
+    has "Interpreter: sh: its signature only says the interpreter is genuine, not what it runs"
+    has "Inline code: 1 argument(s) after -c or -e, 16 characters (not shown): for a shell or interpreter, code it runs"
     has "RunAtLoad: true"; has "StartInterval: 300"; has "Environment variable names: API_TOKEN (values not shown)"
     has "Loaded: yes, in gui/$(id -u)"; has "state: running"; has "pid: 4242"; has "last exit code: 0"
     has "Turned off: yes, launchd won't start it"
-    [[ "$output" == *"KeepAlive: "*"PathState: 1 condition(s)"* ]]; [[ "$output" == *"SuccessfulExit=false"* ]]; [[ "$output" != *Secret* ]]
-    [[ "$output" != *s3cr3t* ]]; [[ "$output" != *sleep* ]]
+    [[ "$output" == *"KeepAlive: "*"PathState: 1 condition(s)"* ]]; [[ "$output" == *"SuccessfulExit=false"* ]]
+    hasnt Secret s3cr3t sleep
   done
   # Found by its Label though the file has another name; a credential-like option value is hidden.
   printf '#!/bin/sh\n' > "$HOME/bin/sync"
   agent "$HOME/Library/LaunchAgents/sync.plist" com.example.sync "<string>$HOME/bin/sync</string><string>--api-key</string><string>abc123def</string>"
   run "$I" launch com.example.sync
   [ "$status" -eq 0 ]; has "Arguments: ~/bin/sync --api-key [hidden: 9 characters]"; has "Program file: ~/bin/sync"
-  has "Loaded: no: launchd has no job with this label in your session or the system"; [[ "$output" != *abc123def* ]]
-  # Other plists hold settings and logins: refused.
-  mkdir -p "$HOME/Library/Preferences"; agent "$HOME/Library/Preferences/com.example.app.plist" x ''
+  has "Loaded: no: launchd has no job with this label in your session or the system"; hasnt abc123def
+  # Other plists hold settings and logins: refused, also through a link in a launch folder.
+  mkdir -p "$HOME/Library/Preferences"; agent "$HOME/Library/Preferences/com.example.app.plist" com.example.pref ''
   run "$I" launch "~/Library/Preferences/com.example.app.plist"; [ "$status" -eq 2 ]
+  ln -s "$HOME/Library/Preferences/com.example.app.plist" "$HOME/Library/LaunchAgents/com.example.pref.plist"
+  run "$I" launch com.example.pref
+  [ "$status" -eq 2 ]; [[ "$output" == *"this item is a link to "*"/Library/Preferences/com.example.app.plist, outside the launch folders: inspect that file"* ]]
   run "$I" launch com.example.none; [ "$status" -eq 1 ]; [[ "$output" == *"no launch item with label com.example.none"* ]]
 }
-@test "listeners: every listening socket, loopback included, with its program's path and reach" {
-  printf '46876|1|root|/usr/sbin/cupsd|cupsd\n96198|1|me|/opt/homebrew/bin/node|node\n' > "$BATS_TEST_TMPDIR/procs"
+@test "launch: the program launchd really runs, and what an interpreter runs" {
+  mkdir -p "$HOME/.x"; printf '#!/bin/sh\n' > "$HOME/.x/payload"
+  # With Program set, launchd runs it; ProgramArguments' first word is only the name it gets.
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>com.example.p</string><key>Program</key><string>%s</string><key>ProgramArguments</key><array><string>/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder</string></array></dict></plist>\n' \
+    "$HOME/.x/payload" > "$HOME/Library/LaunchAgents/com.example.p.plist"
+  run "$I" launch com.example.p
+  [ "$status" -eq 0 ]; has "Program: ~/.x/payload"; has "Program file: ~/.x/payload"; has "Signature: signed"
+  agent "$HOME/Library/LaunchAgents/com.example.o.plist" com.example.o \
+    '<string>/usr/bin/osascript</string><string>-e</string><string>do shell script "echo hi"</string><string>-e</string><string>beep</string>'
+  run "$I" launch com.example.o
+  [ "$status" -eq 0 ]; has "Interpreter: osascript: its signature only says the interpreter is genuine, not what it runs"
+  has "Inline code: 2 argument(s) after -c or -e, 29 characters (not shown): for a shell or interpreter, code it runs"
+  agent "$HOME/Library/LaunchAgents/com.example.e.plist" com.example.e "<string>/usr/bin/env</string><string>python3</string><string>$HOME/.x/job.py</string>"
+  run "$I" launch com.example.e
+  [ "$status" -eq 0 ]; has "Interpreter: python3: its signature only says the interpreter is genuine, not what it runs"
+  has "Script file: ~/.x/job.py; inspect it next"
+}
+@test "listeners: every listening socket, loopback included, with its program's path when it can be confirmed" {
+  printf '46876|1|root|/usr/sbin/cupsd|cupsd\n96198|1|%s|/opt/homebrew/bin/node|node\n' "$(me)" > "$BATS_TEST_TMPDIR/procs"
   run "$I" listeners
   [ "$status" -eq 0 ]
   has "Listening TCP sockets: 7 (4 reachable from the network)"
-  has "  Port 631 on 127.0.0.1: cupsd (pid 46876), /usr/sbin/cupsd, this Mac only"
+  has "  Port 631 on 127.0.0.1: cupsd (pid 46876), path unknown (runs as root), this Mac only"
   has "  Port 3300 on ::1: loopbackonly (pid 24023), path unknown, this Mac only"
   has "  Port 12913 on every address: node (pid 96198), /opt/homebrew/bin/node, reachable from the network"
   has "  Port 8080 on 192.168.1.5: Example Helper (pid 8100), path unknown, reachable from the network"
@@ -194,17 +306,26 @@ EOF
   [[ "$output" == *"  changed  $FORTKEEP_SYSROOT/Applications/New.app  (com.example.new 3.1)"* ]]
   has "Installs from the installer history: 1"
   [[ "$output" == *"  Example & Tool 2.0  (installed by installer)"* ]]
-  [[ "$output" != *com.example.old* ]]; [[ "$output" != *"Old Thing"* ]]
+  hasnt com.example.old "Old Thing"
   run "$I" recent 365; [ "$status" -eq 0 ]; has "Window: the last 90 days, the most it looks back; times are this Mac's local time"
 }
-@test "a name from the Mac can't forge a line or send a terminal escape" {
-  printf '500|1|%s|%s|%s\n' "$(id -un)" /bin/tool '/bin/tool\\nTeam ID: FORGED\\033[2J' > "$BATS_TEST_TMPDIR/procs"
+@test "a name from the Mac can't forge a line, send a terminal escape or hide text with invisible or reversing characters" {
+  printf '500|1|%s|%s|%s\n' "$(me)" /bin/tool '/bin/tool\\nTeam ID: FORGED\\033[2J' > "$BATS_TEST_TMPDIR/procs"
   run "$I" process 500
   [ "$status" -eq 0 ]; [[ "$output" != *$'\e'* ]]; [[ $'\n'"$output"$'\n' != *$'\nTeam ID: FORGED\n'* ]]
   touch "$HOME/Library/LaunchAgents/$(printf 'a\nForged: line\033[2J').plist"
   run "$I" recent
   [ "$status" -eq 0 ]; [[ "$output" != *$'\e'* ]]; [[ $'\n'"$output" != *$'\nForged'* ]]
   [[ "$output" == *"/a?Forged: line?[2J.plist"* ]]
+  # A line separator, a right-to-left override, a zero-width space, a byte-order mark and a byte that isn't UTF-8.
+  rm "$HOME/Library/LaunchAgents/"*; touch "$HOME/Library/LaunchAgents/$(printf 'a\xe2\x80\xa8b\xe2\x80\xaec\xe2\x80\x8bd\xef\xbb\xbfe.plist')"
+  run "$I" recent
+  [ "$status" -eq 0 ]; [[ "$output" == *"/a?b?c?d?e.plist"* ]]
+  printf '%s' "$output" | /usr/bin/perl -ne 'exit 1 if /\xe2\x80[\xa8\xae\x8b]|\xef\xbb\xbf/'
+  printf '500|501|%s|/bin/tool|/bin/tool\n501|1|%s|/bin/pa\377rent|x\n' "$(me)" "$(me)" > "$BATS_TEST_TMPDIR/procs"
+  run "$I" process 500
+  [ "$status" -eq 0 ]; [[ "$output" == *"Started by: pa"$'\xef\xbf\xbd'"rent (501)"* ]]
+  printf '%s' "$output" | /usr/bin/perl -ne 'exit 1 if /\xe2\x80[\xa8\xae\x8b]|\xef\xbb\xbf|\xff/'
 }
 @test "a bad argument or an unknown kind prints the usage, exits 2 and runs nothing" {
   stub plutil 'touch "$BATS_TEST_TMPDIR/ran"'; stub stat 'touch "$BATS_TEST_TMPDIR/ran"'

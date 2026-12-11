@@ -45,11 +45,15 @@ looks at. In short:
 - **A folder you ask about:** `/scan` and `fortkeep scan` read the git repos in the one folder you name: their
   files (tracked or not, except node_modules), git hooks and commit history. Nothing from them runs.
 - **One thing you ask about:** `/investigate` and `fortkeep inspect` read facts about one process (its command line,
-  with values that look like secrets hidden, its parents, folder, connections and signature), one file or app (its
-  type, size, owner, dates, SHA-256, signature, quarantine mark and recorded download origin, never its contents),
-  one launch item (its plist's program, arguments and schedule, the names of its environment variables but not their
-  values, and launchd's state for it), the programs listening for connections, and what was added lately (launch
-  items, privileged helpers, apps and `/Library/Receipts/InstallHistory.plist`). A path in a private folder is refused.
+  with values hidden unless they are clearly not secret, its parents, folder, connections, and the signature of its
+  program file when it is one of your own processes), one file or app (its type, size, owner, dates, signature,
+  quarantine mark and recorded download origin, and the SHA-256 of a program, script, installer or archive; never its
+  contents), one launch item (its plist's program, arguments and schedule, the names of its environment variables but
+  not their values, and launchd's state for it), the programs listening for connections, and what was added lately
+  (launch items, privileged helpers, apps and `/Library/Receipts/InstallHistory.plist`). A path in a private folder,
+  in the fix backups, or one of fortkeep's own files the agent may not read (the private list, the approval tokens,
+  `.git`) is refused. A file kept in iCloud or another cloud and not downloaded is left unread, so nothing is
+  downloaded.
 - **fortkeep's own state:** everything listed under "What it writes" below.
 
 Folders in `private-paths` are never read, listed or searched, by the checks or by the agent. When one is skipped,
