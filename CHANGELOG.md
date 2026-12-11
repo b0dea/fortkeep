@@ -3,6 +3,13 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **An optional deeper agent guard.** `templates/deep-guard.py` runs beside the template guard for people who
+  let agents run without asking: it reads the scripts a command runs or writes, follows more ways around the Safe
+  Chain shims, keeps keychain and varlock secrets out of the agent's context, and protects git config, launch agents
+  and your own files from a local list. See `docs/deep-guard.md`.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed
