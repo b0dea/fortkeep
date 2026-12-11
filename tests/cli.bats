@@ -312,6 +312,11 @@ EOF
   [ -f "$FORTKEEP_REPORTS/latest/posture-summary.md" ]
   grep -q "Test Person" "$FORTKEEP_REPORTS/latest/posture-summary.md"
   [[ "$output" == *posture-summary.html* ]]
+  [[ "$output" == *"No PDF was made"* ]]
+  run D summary --detail --name "Test Person"
+  [ "$status" -eq 0 ]
+  [ -f "$FORTKEEP_REPORTS/latest/posture-report.md" ]
+  [[ "$output" == *posture-report.html*"people you trust"* ]]
   run D summary </dev/null
   [ "$status" -eq 2 ]; [[ "$output" == *"--name"* ]]
 }

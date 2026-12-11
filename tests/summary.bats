@@ -155,3 +155,73 @@ line() { grep -n -e "$1" "$2" | head -n 1 | cut -d: -f1; }  # PATTERN FILE — t
     [ ! -e "$R/posture-summary.md" ]
   done
 }
+
+# A Chromium-family browser in the fake /Applications: it records its arguments, then runs BODY with $out set to the
+# file --print-to-pdf names and $prof to its --user-data-dir.
+fake_browser() {  # BODY
+  local d="$FORTKEEP_SYSROOT/Applications/Google Chrome.app/Contents/MacOS"
+  mkdir -p "$d"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$@" > "%s"\nfor a; do case "$a" in --print-to-pdf=*) out="${a#*=}" ;; --user-data-dir=*) prof="${a#*=}" ;; esac; done\n[ -d "$prof" ] && : > "%s"\n%s\n' \
+    "$BATS_TEST_TMPDIR/args" "$BATS_TEST_TMPDIR/had-profile" "$1" > "$d/Google Chrome"
+  chmod +x "$d/Google Chrome"
+}
+
+@test "prints the page to a PDF with a headless, offline browser and a throwaway profile it then removes" {
+  fake_browser 'printf "%%PDF-1.4 fake\n" > "$out"'
+  run "$REPO/summary/build.sh" --name "Test Person"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"$R/posture-summary.pdf" ]]
+  [ "$(head -c 5 "$R/posture-summary.pdf")" = "%PDF-" ]
+  A="$BATS_TEST_TMPDIR/args"
+  for f in --headless --no-first-run --disable-background-networking --disable-component-update --disable-sync \
+    --disable-extensions --use-mock-keychain '--host-resolver-rules=MAP * ~NOTFOUND' --no-pdf-header-footer \
+    "file://$(cd "$R" && pwd -P)/posture-summary.html"; do
+    grep -qxF -e "$f" "$A"
+  done
+  [ -e "$BATS_TEST_TMPDIR/had-profile" ]
+  prof="$(sed -n 's/^--user-data-dir=//p' "$A")"
+  [ -n "$prof" ]; [ ! -e "$prof" ]
+}
+
+@test "with no browser the build still succeeds, leaves no PDF and says how to make one" {
+  : > "$R/posture-summary.pdf"
+  run "$REPO/summary/build.sh" --name "Test Person"
+  [ "$status" -eq 0 ]
+  [ -f "$R/posture-summary.html" ]; [ ! -e "$R/posture-summary.pdf" ]
+  [[ "$output" == *"No PDF was made: no Chrome"* ]]
+  [[ "$output" == *"open $(cd "$R" && pwd -P)/posture-summary.html in any browser, then File → Print → Save as PDF"* ]]
+}
+
+@test "a browser that writes nothing or something that is not a PDF leaves no PDF, and says so" {
+  fake_browser ':'
+  run "$REPO/summary/build.sh" --name "Test Person"
+  [ "$status" -eq 0 ]; [ ! -e "$R/posture-summary.pdf" ]
+  [[ "$output" == *"No PDF was made: Google Chrome wrote no PDF"* ]]
+  fake_browser 'echo "<html>not a pdf" > "$out"'
+  run "$REPO/summary/build.sh" --name "Test Person"
+  [ "$status" -eq 0 ]; [ ! -e "$R/posture-summary.pdf" ]
+  [[ "$output" == *"what Google Chrome wrote is not a PDF"* ]]
+  [ ! -e "$(sed -n 's/^--user-data-dir=//p' "$BATS_TEST_TMPDIR/args")" ]
+}
+
+@test "--detail builds a report with each FAIL's evidence and note and each ACCEPTED reason, escaped; the summary has neither" {
+  jq '.results[0].evidence = "/Users/x/<b>&\"q\"" | .results[0].note = "n<i>&\"z\""' "$R/results.json" > "$R/r.tmp" && mv "$R/r.tmp" "$R/results.json"
+  jq 'map(if .id == "BL-OS-02" then .fix_needs_admin = true elif .id == "BL-RC-02" then .fix = "fixes/macos/BL-RC-02.sh" else . end)' "$FORTKEEP_CONTROLS" > "$R/c.tmp" && mv "$R/c.tmp" "$FORTKEEP_CONTROLS"
+  run "$REPO/summary/build.sh" --detail --name "Test Person"
+  [ "$status" -eq 0 ]
+  A="$R/posture-report.md"; H="$R/posture-report.html"
+  [[ "$output" == *"$A"* ]]
+  grep -q 'Posture report (self-reported)' "$H"
+  [ "$(line 'holds file names and paths from this Mac' "$A")" -lt "$(line '| Person |' "$A")" ]
+  grep -q 'meant for the person and the people they trust' "$H"
+  grep -qF '| BL-OS-02 | Firewall | FAIL | admin step | /Users/x/<b>&"q" | n<i>&"z" |' "$A"
+  grep -qF '| BL-RC-02 | Hook | ACCEPTED | script |  | Reason: private reason |' "$A"
+  grep -qF '<td class="ev">/Users/x/&lt;b&gt;&amp;&quot;q&quot;</td><td class="nt">n&lt;i&gt;&amp;&quot;z&quot;</td>' "$H"
+  grep -qF '<td class="nt">Reason: private reason</td>' "$H"
+  [ "$(grep -c -e "<b>&" -e "n<i>" "$H")" = 0 ]
+  [ "$(sed -n "/^## Details/,\$p" "$A" | grep -c -e BL-OS-01 -e OV-PX-01)" = 0 ]  # PASS and NA stay one line
+  "$REPO/summary/build.sh" --name "Test Person"
+  for f in "$R/posture-summary.md" "$R/posture-summary.html"; do
+    [ "$(grep -c -e /Users/x -e 'n<i>' -e 'n&lt;i' -e 'Details' "$f")" = 0 ]
+  done
+}

@@ -3,6 +3,15 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **The posture summary comes as a PDF too.** When Chrome, Brave, Edge, Chromium or Vivaldi is installed, `/summary`
+  and `fortkeep summary` also print it to a PDF, with the browser hidden and a throwaway profile, sending nothing.
+  Without one, they say how to save the page as a PDF yourself.
+- **A detailed report for you or your IT.** `fortkeep summary --detail`, or `/summary` when you ask for it, adds what
+  each check found for every item not met, and whether fortkeep fixes it, it needs an admin step or you follow a
+  lesson. It holds file names and paths from your Mac, so it is for you and people you trust, not for sharing.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed

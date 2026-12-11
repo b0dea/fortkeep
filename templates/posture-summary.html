@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Posture Summary (self-reported)</title>
+<title>{{TITLE}}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* layout: single reading column; summary block, then the control table */
@@ -43,15 +43,22 @@ h2{font-size:1.1rem;margin:0;font-weight:600}
 .why-l{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--acc);margin-bottom:2px}
 tr.has.open td{border-bottom-color:transparent}
 @media (prefers-reduced-motion:reduce){.car{transition:none}}
+.notice{margin:0;padding:12px 16px;border-left:4px solid var(--acc);border-radius:4px;background:var(--acc-bg);color:var(--fg);max-width:75ch}
+.detail{display:grid;gap:12px}
+h3{font-size:.95rem;margin:8px 0 0;font-weight:600}
+.ev,.nt{overflow-wrap:anywhere}.ev{font-family:var(--mono);font-size:.8rem}
+/* print (the PDF): reasons shown, colours kept */
+@media print{body{background:none;padding:0}.pill,.notice,.why-row td{-webkit-print-color-adjust:exact;print-color-adjust:exact}tr.why-row[hidden]{display:table-row}.car{display:none}}
 footer{color:var(--muted);background:var(--bg);font-size:.85rem}
 </style>
 <main>
-<h1>Posture summary (self-reported)</h1>
+<h1>{{TITLE}}</h1>{{NOTICE}}
 <section class="panel"><dl>{{META}}</dl>
 <div class="tally"><b>Result</b>{{TALLY}}</div>
 <p class="legend">PASS = met · FAIL = not met · ACCEPTED = not met, by the person&#x27;s recorded decision · NA = does not apply to this Mac · ERROR = could not be checked automatically.</p></section>
 <div class="wrap"><table><thead><tr><th>Control</th><th>Title</th><th>Level</th><th>Status</th></tr></thead><tbody>{{ROWS}}</tbody></table></div>
-<footer>This is a self-report, not proof. fortkeep&#x27;s read-only checks ran on this Mac under the person&#x27;s own account, and anyone with that account could change the results or this page before sharing it: the summary is not tamper-evident. The version, commit and controls hash above say which checks produced it. It contains no file names, paths, hostnames or secrets, apart from the reasons the person wrote for ACCEPTED items.</footer>
+{{DETAIL}}
+<footer>This is a self-report, not proof. fortkeep&#x27;s read-only checks ran on this Mac under the person&#x27;s own account, and anyone with that account could change the results or this page before sharing it: it is not tamper-evident. The version, commit and controls hash above say which checks produced it. {{CONTAINS}}</footer>
 </main>
 <script>
 document.querySelectorAll('.tog').forEach(function(b){b.addEventListener('click',function(){var r=document.getElementById(b.getAttribute('aria-controls')),o=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',o);r.hidden=!o;b.closest('tr').classList.toggle('open',o)})});
