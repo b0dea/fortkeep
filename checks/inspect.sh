@@ -20,14 +20,16 @@ fortkeep_clean_start "$0" "$@"
 . "$FORTKEEP_LIB_DIR/agents.sh"     # fortkeep_private_physical
 . "$FORTKEEP_LIB_DIR/baselines.sh"  # fortkeep_listen_sockets
 
-# Seconds for one slow command (codesign, hashing, du) and for a quick one; the tests shorten them.
+# Seconds for one slow command (codesign, hashing, du) and for a quick one; the tests shorten each on its own.
 LIMIT="${FORTKEEP_INSPECT_LIMIT:-20}"
-QUICK=$(( LIMIT < 10 ? LIMIT : 10 ))
+QUICK="${FORTKEEP_INSPECT_QUICK:-10}"
 usage() { echo "usage: checks/inspect.sh process PID | file PATH | launch LABEL|PATH | listeners | recent [DAYS]" >&2; exit 2; }
 bad() { echo "inspect: $1" >&2; usage; }
-# stdin: invalid UTF-8 becomes U+FFFD, and every control, format (text direction, zero-width, BOM), line and paragraph
-# separator character becomes ?.
-clean() { /usr/bin/perl -CO -MEncode -pe '$_ = Encode::decode("UTF-8", $_); s/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/?/g'; }
+# stdin: invalid UTF-8 becomes U+FFFD; every control, format (text direction, zero-width, BOM), line and paragraph
+# separator character and the invisible Hangul fillers become ?; a run of combining marks is cut to 4, so none can
+# stack over the lines around it.
+clean() { /usr/bin/perl -CO -MEncode -pe '$_ = Encode::decode("UTF-8", $_);
+  s/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\x{115F}\x{1160}\x{3164}\x{FFA0}]/?/g; s/(\p{M}{4})\p{M}+/$1/g'; }
 fail() { echo "inspect: $(printf '%s' "$1" | clean)" >&2; exit 1; }
 fact() { printf '%s: %s\n' "$1" "$(printf '%s' "$2" | clean)"; }  # LABEL VALUE — one line of the answer
 item() { printf '  %s\n' "$(printf '%s' "$1" | clean)"; }       # TEXT — one line of a list
@@ -126,10 +128,11 @@ sub url { my ($s, $rest) = $_[0] =~ m{^([A-Za-z][A-Za-z0-9+.-]*)://(.*)\z}s; $re
   if (lc $s eq "file") { (my $d = $path) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge; return "file://" . pathv($d) }
   lc($s) . "://" . $host . join "/", map { tokenish($_, 8) || /[A-Za-z]{24}/ || length($_) > 64 ? "[hidden]" : $_ } split m{/}, $path, -1 }
 sub word { my $w = shift;  # clearly not a secret on its own
-  return 1 if $w =~ /^[0-9]{1,5}\z/ || $w =~ /^v?[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}\z/;
-  return 1 if $w =~ /^[A-Za-z][A-Za-z._-]{0,23}\z/ || ($w =~ /^[A-Za-z][A-Za-z_-]*[0-9]{1,2}(?:\.[0-9]{1,2})?\z/ && length $w <= 24);
-  if (my ($h) = $w =~ /^([A-Za-z0-9.-]+|\*):[0-9]{1,5}\z/) { return 1 if $h eq "*" || $h eq "localhost" || $h =~ /\./ }
-  return 1 if $w =~ /^[A-Za-z][A-Za-z0-9._-]{0,31}\@[A-Za-z0-9.-]+\z/;
+  return 1 if $w =~ /^[0-9]{1,5}\z/ || $w =~ /^v?[0-9]{1,4}(?:\.[0-9]{1,3}){1,3}\z/;
+  return 1 if $w =~ /^[A-Za-z][A-Za-z._-]{0,23}\z/ || ($w =~ /^[a-z][a-z_-]*[0-9]{1,2}(?:\.[0-9]{1,2})?\z/ && length $w <= 24);
+  if (my ($h) = $w =~ /^([A-Za-z0-9.-]+|\*):[0-9]{1,5}\z/) {
+    return 1 if $h eq "*" || $h eq "localhost" || ($h =~ /\./ && $h =~ /[A-Za-z]/) || $h =~ /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}\z/ }
+  if (my ($u) = $w =~ /^([A-Za-z][A-Za-z0-9._-]{0,31})\@[A-Za-z0-9.-]+\z/) { return 1 unless tokenish($u, 12) }
   0 }
 sub value { my ($w, $sec) = @_;
   return "" if $w eq "";
@@ -154,66 +157,135 @@ if ($mode eq "json") { @w = map { defined $_ ? "$_" : "" } @{ JSON::PP->new->utf
 else { utf8::decode($in); $in =~ s/\s+\z//; $exe //= ""; utf8::decode($exe);
   @w = length $exe && index($in, $exe) == 0 ? ($exe, split " ", substr($in, length $exe)) : split " ", $in }
 my (@out, $hide);
+my $at = $ENV{FK_INLINE_AT} // 0;  # the word where the inline code of a shell or interpreter starts: hidden as one block
 for my $i (0 .. $#w) {
   my $w = $w[$i];
   if ($i >= 60) { push @out, "... and " . (@w - 60) . " more"; last }
-  # The scheme after an Authorization header (Basic, Bearer) is shown, and the credential after it hidden.
-  if ($hide) { if ($w =~ /^(?:basic|bearer|token|digest)\z/i) { push @out, $w; next } push @out, hidden($w); $hide = 0; next }
+  # The scheme after an Authorization header (Basic, Bearer) is shown, and the credential after it hidden. After a
+  # short option from the list, a path or URL still shows (curl -k https://..., python3 -u job.py), as a path or URL.
+  if ($hide) {
+    if ($w =~ /^(?:basic|bearer|token|digest)\z/i) { push @out, $w; next }
+    if ($hide eq "short" && $w =~ m{^(?:/|~/|[A-Za-z][A-Za-z0-9+.-]*://)}) { push @out, value($w, 0); $hide = 0; next }
+    push @out, hidden($w); $hide = 0; next }
   if ($i == 0) { local $rel = 0; push @out, value($w, 0); next }
+  if ($mode eq "words" && $at && $i == $at) { push @out, "[inline code: " . (@w - $i) . " words, not shown]"; last }
   if ($w eq "--") { push @out, $w; next }
   if (my ($d, $n, $v) = $w =~ /^(--?)([A-Za-z0-9][A-Za-z0-9_.-]*)=(.*)\z/s) { push @out, "$d$n=" . value($v, $n =~ $secret); next }
   if ($w =~ /^--([A-Za-z0-9][A-Za-z0-9_.-]*)\z/) { push @out, $w; $hide = 1 if $1 =~ $secret; next }
-  if ($credopt{$w}) { push @out, $w; $hide = 1; next }
+  if ($credopt{$w}) { push @out, $w; $hide = "short"; next }
   if ($w =~ /^-[A-Za-z0-9]{1,3}\z/) { push @out, $w; next }
   if ($w =~ /^-[A-Za-z0-9]/) { push @out, substr($w, 0, 2) . hidden(substr($w, 2)); next }
   if ($w =~ /^[A-Za-z-]*(?:authorization|token|cookie|api-key|bearer|basic)[:=]?\z/i) { push @out, $w; $hide = 1; next }
   push @out, value($w, 0);
 }
-my $s = join " ", @out; $s =~ s/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/?/g;
+my $s = join " ", @out; $s =~ s/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\x{115F}\x{1160}\x{3164}\x{FFA0}]/?/g; $s =~ s/(\p{M}{4})\p{M}+/$1/g;
 binmode STDOUT, ":encoding(UTF-8)"; print "$s\n";
 '
 mask() {  # json | words [EXE] | wherefrom — stdin: the arguments (or mdls output); prints them masked by the rule above.
   # HIDE_RELATIVE set: the process works in a private folder, so a relative name is hidden too.
   FK_PRIVATE="$({ fortkeep_private_list; printf '%s\n' "$FORTKEEP_BACKUPS"; } | while IFS= read -r e; do
       [ -n "$e" ] || continue; printf '%s\n' "$e"; fortkeep_physical "$e"; fortkeep_realpath "$e"; done | fortkeep_fold)" \
-    FK_HIDE_RELATIVE="${HIDE_RELATIVE:-}" /usr/bin/perl -e "$MASK" "$@"
+    FK_HIDE_RELATIVE="${HIDE_RELATIVE:-}" FK_INLINE_AT="${INLINE_AT:-}" /usr/bin/perl -e "$MASK" "$@"
 }
 
-# What a program's arguments say it runs: an interpreter or shell (its signature only says the interpreter is genuine),
-# inline code given after -c or -e, and the script file an interpreter runs. Prints "interp<TAB>NAME",
-# "inline<TAB>COUNT<TAB>CHARACTERS" (characters empty for ps's words) and "script<TAB>PATH".
+# What a program's arguments say it runs. A wrapper (env, nohup, caffeinate, arch, nice, timeout, sudo, xargs, open)
+# runs another program, so its options are skipped and that program is judged instead; when its options can't be told
+# apart from the program, it stops there. An interpreter or shell's signature only says the interpreter is genuine:
+# its inline code (after -c or -e, or awk's program text) and the script file it runs are what count. Prints
+# "wrapper<TAB>NAME<TAB>PROGRAM" (PROGRAM empty when unknown), "interp<TAB>NAME", "inline<TAB>COUNT<TAB>CHARACTERS"
+# (characters empty for ps's words), "inlineat<TAB>WORD" (ps's words: the word where the code starts) and
+# "script<TAB>given|unsure<TAB>PATH".
 RUNS='
 use strict; use warnings; use JSON::PP;
 my ($mode, $prog) = @ARGV; my $in = do { local $/; <STDIN> } // "";
-my @a = $mode eq "json" ? @{ JSON::PP->new->utf8->decode($in) } : split " ", $in;
-shift @a;
-(my $name = $prog // "") =~ s{.*/}{};
-if ($name eq "env") {
-  while (@a && ($a[0] =~ /^-/ || $a[0] =~ /^[A-Za-z_][A-Za-z0-9_]*=/)) { my $o = shift @a; shift @a if $o =~ /^-[uSP]\z/ }
-  ($name = shift(@a) // "") =~ s{.*/}{} }
-my $interp = $name =~ /^(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish|osascript|python[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|php|lua|tclsh|swift|deno|bun|pwsh|Rscript)\z/;
-my ($n, $len, $script) = (0, 0);
-for (my $i = 0; $i < @a; $i++) {
-  my $w = $a[$i];
-  if (($w =~ /^-[ce]\z/ || ($interp && $w =~ /^-[A-Za-z]*[ce]\z/)) && $i + 1 < @a) { $n++; $len += length $a[$i + 1]; $i++; next }
-  next if $w =~ /^-/;
-  $script = $w if $interp && !$n && !defined $script && $w =~ m{^(?:/|~/)};
-  last if $interp;
-}
-print "interp\t$name\n" if $interp;
+my @w = $mode eq "json" ? @{ JSON::PP->new->utf8->decode($in) } : split " ", $in;
+sub base { (my $n = shift // "") =~ s{.*/}{}; $n }
+my $none = qr/(?!)/;
+# wrapper => [options that take a value, options that take none]
+my %wrap = (env => [qr/^-[uPC]\z/, qr/^-[i0v]\z|^-\z/], nohup => [$none, $none],
+  caffeinate => [qr/^-[tw]\z/, qr/^-[dimsu]+\z/], arch => [qr/^-(?:arch|e|d)\z/, qr/^-(?:x86_64|arm64e?|i386|c|32|64)\z/],
+  nice => [qr/^-n\z/, qr/^-[0-9]+\z/], timeout => [qr/^-[sk]\z/, qr/^--(?:signal|kill-after)=|^--(?:preserve-status|foreground|verbose)\z|^-[fpv]\z/],
+  sudo => [qr/^-[ugUCDhprtTR]\z/, qr/^-[AbEHKklnPSVv]+\z/], xargs => [qr/^-[EIJLnPRsS]\z/, qr/^-[0oprtx]+\z/]);
+my ($i, $name) = (1, base($prog));
+for my $depth (1 .. 4) {
+  if ($name eq "open") { print "wrapper\topen\t\n"; exit 0 }
+  my $wr = $wrap{$name} or last;
+  my ($val, $flag) = @$wr; my $unsure = 0;
+  while ($i < @w) {
+    my $o = $w[$i];
+    if ($name eq "env" && $o =~ /^[A-Za-z_][A-Za-z0-9_]*=/) { $i++; next }
+    if ($name eq "env" && $o eq "-S" && $mode eq "json" && $i + 1 < @w) { splice @w, $i, 2, split(" ", $w[$i + 1]); next }
+    if ($o eq "--") { $i++; last }
+    last unless $o =~ /^-/;
+    if ($o =~ $val) { $i += 2; next }
+    if ($o =~ $flag) { $i++; next }
+    $unsure = 1; last }
+  $i++ if $name eq "timeout" && !$unsure;  # its duration
+  if ($unsure || $i >= @w) { print "wrapper\t$name\t\n"; exit 0 }
+  print "wrapper\t$name\t$w[$i]\n";
+  $name = base($w[$i]); $i++ }
+# interpreter => [inline code options, options that take a value, options known to take none, options naming the script]
+my %fam;
+$fam{$_} = [qr/^-[A-Za-z]*c\z/, qr/^-[oO]\z/, qr/^-[A-Za-z]+\z/, $none] for qw(sh bash zsh dash ksh csh tcsh fish);
+my %by = (osascript => [qr/^-e\z/, qr/^-[lsi]\z/, $none, $none],
+  python => [qr/^-c\z/, qr/^-[WXm]\z/, qr/^-[uBEsSOqvbiIPd]+\z/, $none],
+  perl => [qr/^-[A-Za-z]*[eE]\z/, qr/^-[IMm]\z/, qr/^-[wWTtlnpasxc]+\z/, $none],
+  ruby => [qr/^-e\z/, qr/^-[Ir]\z/, qr/^-[wWvdn]+\z/, $none],
+  node => [qr/^(?:-e|-p|--eval|--print)\z/, qr/^(?:-r|--require|--import|--loader)\z/, qr/^--[a-z][a-z-]*\z/, $none],
+  php => [qr/^-r\z/, qr/^-[cdz]\z/, qr/^-[aqHnes]\z/, qr/^-f\z/], lua => [qr/^-e\z/, qr/^-l\z/, qr/^-[iEvW]\z/, $none],
+  expect => [qr/^-c\z/, $none, qr/^-[dDinN]\z/, qr/^-f\z/], awk => [$none, qr/^-[Fv]\z/, $none, qr/^-f\z/],
+  java => [$none, qr/^-(?:cp|classpath|-class-path|p|-module-path)\z/, qr/^-[A-Za-z]/, qr/^-jar\z/],
+  pwsh => [qr/^-(?:c|Command)\z/i, $none, qr/^-(?:NoProfile|NonInteractive|NoLogo)\z/i, qr/^-File\z/i],
+  Rscript => [qr/^-e\z/, $none, qr/^--[a-z-]+\z/, $none], tclsh => [$none, $none, $none, $none], swift => [$none, $none, $none, $none]);
+my $f = $name =~ /^(?:python|perl|ruby)/ ? $by{($name =~ /^(python|perl|ruby)/)[0]} : $name =~ /^(?:node|nodejs|deno|bun)\z/ ? $by{node}
+  : $name =~ /^[gnm]?awk\z/ ? $by{awk} : $fam{$name} // $by{$name};
+exit 0 unless $f;
+my ($inl, $val, $flag, $sopt) = @$f;
+my $awk = $name =~ /awk\z/; my $java = $name eq "java";
+print "interp\t$name\n";
+my ($n, $len, $at, $script, $how, $prev) = (0, 0, 0, undef, "given", "");
+$i++ if $name =~ /^(?:deno|bun)\z/ && ($w[$i] // "") =~ /^(?:run|x)\z/;  # deno run x.ts, bun run x.ts
+for (; $i < @w; $i++) {
+  my $o = $w[$i];
+  if ($o =~ $inl && $i + 1 < @w) {
+    $n++; $len += length $w[$i + 1];
+    if ($mode ne "json") { $at = $i + 1; last }
+    $i++; next }
+  if ($o =~ $sopt && $i + 1 < @w) { ($script, $how) = ($w[$i + 1], "given"); last }
+  if ($o =~ $val) { $i++; $prev = ""; next }
+  if ($o eq "--") { $prev = ""; next }
+  if ($o =~ /^-/) { $prev = $o =~ $flag ? "" : $o; next }
+  if ($awk) { $n++; $len += length $o; $at = $i if $mode ne "json"; last }
+  last if $java;  # a class name, not a file
+  ($script, $how) = ($o, $prev ? "unsure" : "given") unless $n;
+  last }
 print "inline\t$n\t", ($mode eq "json" ? $len : ""), "\n" if $n;
-print "script\t$script\n" if defined $script && !$n;
+print "inlineat\t$at\n" if $at;
+print "script\t$how\t$script\n" if defined $script && !$n;
 '
-runs() {  # json|words PROGRAM — stdin: the arguments; prints the facts RUNS finds about what they run
+runs() {  # FACTS — prints what RUNS found, as facts; HIDE_RELATIVE set: the working folder is private
   local k a b
   while IFS=$'\t' read -r k a b; do
     case "$k" in
+      wrapper)
+        if [ -z "$b" ]; then fact Wrapper "$a runs another program; its signature says nothing about that program"
+        else
+          case "$b" in /*|\~/*) b="$(where "$(tilde "$b")")" ;; *) b="$(json1 "$b" | mask json)" ;; esac
+          fact Wrapper "$a runs $b; its signature says nothing about that program"
+        fi ;;
       interp) fact Interpreter "$a: its signature only says the interpreter is genuine, not what it runs" ;;
-      inline) fact "Inline code" "$a argument(s) after -c or -e${b:+, $b characters} (not shown): for a shell or interpreter, code it runs" ;;
-      script) a="$(tilde "$a")"; fact "Script file" "$(where "$a"); inspect it next" ;;
+      inline) fact "Inline code" "$a argument(s)${b:+, $b characters} (not shown): code the shell or interpreter runs" ;;
+      script)
+        case "$b" in
+          /*|\~/*) b="$(where "$(tilde "$b")")" ;;
+          *) if [ -n "${HIDE_RELATIVE:-}" ]; then b="a relative name, not shown: its working folder is private"
+             else b="$(json1 "$b" | mask json) (relative to its working folder)"; fi ;;
+        esac
+        if [ "$a" = unsure ]; then fact "Script file" "first file argument (may be an option's value): $b; inspect it next"
+        else fact "Script file" "$b; inspect it next"; fi ;;
     esac
   done <<EOF
-$(/usr/bin/perl -e "$RUNS" "$@")
+$1
 EOF
 }
 
@@ -277,51 +349,68 @@ EOF
   [ "$other" -eq 0 ] || fact "Other origins" "$other, such as a mail message (not shown)"
 }
 
-# Type and SHA-256 of one regular file, read through a single open: the file is opened without following a link and
-# must be the very file (device and inode) that was checked, so a swap after the check can't make it hash another one.
-# The hash is given only for what a person would look up (programs, scripts, installers, archives), never for a file
-# with other names (hard links), whose other name may be private: the hash of a short secret file can be guessed.
+# A regular file is read only through an open handle, in two steps, so swapping a link in at any moment can't make it
+# read a private file: "open" opens the path and asks the handle for the path it really is (F_GETPATH), which must
+# pass the private check before anything about the file is said; "read" opens that checked path again and reads only
+# if it is still the same file (device and inode). The type is printed before the hash, so a time limit costs only
+# the hash. A file with other names (hard links), one of which may be private, gets neither. The hash is given only for
+# what a person would look up (programs, scripts, installers, archives): the hash of a short secret file can be guessed.
 CONTENT='
 use strict; use warnings; use Fcntl qw(O_RDONLY O_NOFOLLOW O_NONBLOCK S_ISREG); use Digest::SHA;
-my ($path, $dev, $ino) = @ARGV;
+my ($mode, $path, $dev, $ino) = @ARGV; $| = 1;
 sysopen(my $fh, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or do { print "err\tcouldn\x27t open it\n"; exit 0 };
 my @s = stat $fh;
-unless (@s && $s[0] == $dev && $s[1] == $ino && S_ISREG($s[2])) { print "changed\n"; exit 0 }
-binmode $fh; my $head = ""; sysread($fh, $head, 2); sysseek($fh, 0, 0);
+@s && S_ISREG($s[2]) or do { print "err\tnot a regular file\n"; exit 0 };
+if ($mode eq "open") {
+  my $buf = "\0" x 1024;  # MAXPATHLEN
+  fcntl($fh, 50, $buf) or do { print "err\tcouldn\x27t tell which file it opened\n"; exit 0 };  # 50: F_GETPATH (sys/fcntl.h)
+  print "$s[0]\t$s[1]\t", unpack("Z*", $buf), "\n"; exit 0 }
+unless ($s[0] == $dev && $s[1] == $ino) { print "changed\n"; exit 0 }
+if ($s[3] > 1) { print "linked\n"; exit 0 }
+binmode $fh; my $head = ""; sysread($fh, $head, 2);
 open(STDIN, "<&", $fh) or do { print "err\tcouldn\x27t read it\n"; exit 0 };
 sub filecmd { sysseek($fh, 0, 0); open(my $p, "-|", "/usr/bin/file", "-b", @_, "-") or return ""; my $l = <$p> // ""; close $p; chomp $l; $l }
 my $mime = filecmd("--mime-type");
-print "mime\t$mime\n";
-if ($mime eq "application/x-mach-binary") { (my $d = filecmd()) =~ s/[,\[].*//; $d =~ s/[:\s]*\z//; print "desc\t", substr($d, 0, 80), "\n" }
-if ($s[3] > 1) { print "nohash\tnot given: the file has other names (hard links), and one may be private\n"; exit 0 }
+my $desc = ""; if ($mime eq "application/x-mach-binary") { ($desc = filecmd()) =~ s/[,\[].*//; $desc =~ s/[:\s]*\z//; $desc = substr($desc, 0, 80) }
+print "type\t$mime", (length $desc ? ", $desc" : ""), "\n";
 my $kind = $mime =~ m{^application/(?:x-mach-binary|x-executable|x-sharedlib|zip|java-archive|x-xar|x-apple-diskimage|x-iso9660-image|gzip|x-bzip2|x-xz|x-tar|x-7z-compressed)\z}
   || ($s[2] & 0111) || $head eq "#!" || $path =~ /\.(?:dmg|pkg|mpkg|zip|jar|xip|app)\z/i;
 unless ($kind) { print "nohash\tnot given for this kind of file (only programs, scripts, installers and archives)\n"; exit 0 }
 sysseek($fh, 0, 0); print "sha\t", Digest::SHA->new(256)->addfile($fh)->hexdigest, "\n";
 '
-content() {  # REAL_PATH — Type and SHA-256 lines for a regular file whose physical path is REAL_PATH
-  local id k v out mime="" desc="" named=""
-  case "${1##*/}" in .env|.env.*|*.pem|*.key|id_*|*.p12|*.pfx|*.keychain|*.keychain-db) named=1 ;; esac
-  id="$(stat -f '%d %i' "$1" 2>/dev/null)" || { fact Type "couldn't read"; return; }
-  out="$(fortkeep_timeout "$LIMIT" /usr/bin/perl -e "$CONTENT" "$1" "${id% *}" "${id#* }")"
-  [ $? -ne 142 ] || { fact Type "not read (timed out after ${LIMIT}s)"; return; }
+opened() {  # PATH — opens a regular file and sets OPENED to "DEV<TAB>INO<TAB>PATH", PATH being the file it really is;
+  # status 1, with OPENED empty, when it doesn't open as a regular file
+  OPENED="$(fortkeep_timeout "$QUICK" /usr/bin/perl -e "$CONTENT" open "$1")"
+  case "$OPENED" in err*|'') OPENED=""; return 1 ;; esac
+}
+content() {  # OPENED NAME — Type and SHA-256 lines for the file opened() checked; NAME is the name it was asked by
+  local dev ino path k v out rc type=""
+  IFS=$'\t' read -r dev ino path <<EOF
+$1
+EOF
+  out="$(fortkeep_timeout "$LIMIT" /usr/bin/perl -e "$CONTENT" read "$path" "$dev" "$ino")"; rc=$?
   while IFS=$'\t' read -r k v; do
     case "$k" in
-      mime) mime="$v" ;; desc) desc="$v" ;;
+      type) type="$v" ;;
       changed) fact Type "not read: the file changed while it was being read"; return ;;
+      linked) v="not given: the file has other names (hard links), and one may be private"; fact Type "$v"; fact SHA-256 "$v"; return ;;
       err) fact Type "$v"; return ;;
     esac
   done <<EOF
 $out
 EOF
-  fact Type "${mime:-unknown}${desc:+, $desc}"
-  if [ -n "$named" ]; then fact SHA-256 "not given: its name says it may hold a secret"; return; fi
+  fact Type "${type:-not read (timed out after ${LIMIT}s)}"
+  [ -n "$type" ] || return 0
+  case "${2##*/}" in .env|.env.*|*.pem|*.key|id_*|*.p12|*.pfx|*.keychain|*.keychain-db)
+    fact SHA-256 "not given: its name says it may hold a secret"; return ;;
+  esac
+  [ "$rc" -ne 142 ] || { fact SHA-256 "not computed (timed out after ${LIMIT}s)"; return; }
   v="$(printf '%s\n' "$out" | sed -n 's/^sha	//p')"
   if [ -n "$v" ]; then fact SHA-256 "$v"; else fact SHA-256 "$(printf '%s\n' "$out" | sed -n 's/^nohash	//p')"; fi
 }
 
 inspect_file() {
-  local p r t info exe kb
+  local p r t info="" exe="" prog="" kb main="" whole=1
   { [ "${#1}" -le 1024 ] && p="$(fortkeep_private_folder "$1")"; } || bad "give an absolute path, or one starting with ~/, without . or .. in it"
   answers "$p"
   ! private_path "$p" || refuse_private
@@ -340,13 +429,23 @@ inspect_file() {
     return 0
   fi
   r="$(fortkeep_realpath "$p")"; [ -n "$r" ] || r="$p"
+  # Nothing is said about a bundle whose own files lead into a private folder: its Info.plist is checked before it is
+  # read, and its program before anything about it is read.
   if [ -d "$p" ] && [ -f "$p/Contents/Info.plist" ]; then
     info="$p/Contents/Info.plist"
-    exe="$(plist CFBundleExecutable "$info")"
-    case "$exe" in */*) exe="" ;; esac
-    # The bundle's own files can lead elsewhere: nothing is said about it when its Info.plist or program is private.
     ! private_path "$info" || refuse_private
-    [ -z "$exe" ] || ! private_path "$p/Contents/MacOS/$exe" || refuse_private
+    if dataless "$info"; then whole=""
+    else
+      exe="$(plist CFBundleExecutable "$info")"; case "$exe" in */*) exe="" ;; esac
+      [ -z "$exe" ] || prog="$p/Contents/MacOS/$exe"
+      [ -z "$prog" ] || ! private_path "$prog" || refuse_private
+      if [ -n "$prog" ] && [ -f "$prog" ]; then
+        if dataless "$prog"; then whole=""
+        elif opened "$prog"; then ! private_path "${OPENED##*	}" || refuse_private; main="$OPENED"; fi
+      fi
+    fi
+  elif [ -f "$p" ] && ! dataless "$p"; then
+    if opened "$p"; then ! private_path "${OPENED##*	}" || refuse_private; main="$OPENED"; fi
   fi
   fact Path "$(fortkeep_tilde "$p")"
   [ "$r" = "$p" ] || fact "Real path" "$(fortkeep_tilde "$r")"
@@ -356,16 +455,19 @@ inspect_file() {
   fi
   if [ -n "$info" ]; then
     case "$p" in *.app) fact Kind app ;; *) fact Kind bundle ;; esac
+    if [ -z "$whole" ]; then
+      fact Contents "not fully on this Mac: part of it is kept in the cloud, so its details, size and signature were not read (reading them would download it)"
+      stamps "$p"; origin "$p"; return 0
+    fi
     fact "Bundle ID" "$(plist CFBundleIdentifier "$info")"
     fact Version "$(plist CFBundleShortVersionString "$info") ($(plist CFBundleVersion "$info"))"
     kb="$(fortkeep_timeout "$LIMIT" du -sk "$p" 2>/dev/null)" && fact Size "${kb%%[[:space:]]*} KB"
     stamps "$p"
     signature "$p" deep
     origin "$p"
-    if [ -n "$exe" ] && [ -f "$p/Contents/MacOS/$exe" ]; then
+    if [ -n "$prog" ] && [ -f "$prog" ]; then
       fact Program "Contents/MacOS/$exe"
-      if dataless "$p/Contents/MacOS/$exe"; then fact SHA-256 "not read: the program is kept in the cloud and isn't on this Mac"
-      else content "$(fortkeep_realpath "$p/Contents/MacOS/$exe")" | grep -v '^Type: '; fi
+      if [ -n "$main" ]; then content "$main" "$prog" | grep -v '^Type: '; else fact SHA-256 "couldn't open the program"; fi
     fi
     return 0
   fi
@@ -374,8 +476,8 @@ inspect_file() {
   fact Kind file
   fact Size "$(stat -f %z "$p" 2>/dev/null) bytes"
   stamps "$p"
-  content "$r"
-  signature "$r"
+  if [ -n "$main" ]; then content "$main" "$p"; signature "${main##*	}"
+  else fact Type "couldn't open it"; fi
   origin "$p"
 }
 
@@ -410,10 +512,12 @@ EOF
   case "$argv0" in /*)
     [ -z "$exe" ] || [ "$(fortkeep_realpath "$argv0")" = "$(fortkeep_realpath "$exe")" ] || fact "Name it gives itself" "$(where "$argv0")" ;;
   esac
-  fact "Command line" "$(printf '%s' "$args" | HIDE_RELATIVE="$rel" mask words "$argv0")"
-  # What it runs, read from its arguments (argv[0] taken off whole: a program's path can hold spaces).
+  # What it runs, read from its arguments (argv[0] taken off whole: a program's path can hold spaces). A shell's or
+  # interpreter's inline code is hidden in the command line as one block.
   case "$args" in "$argv0"*) out="x${args#"$argv0"}" ;; *) out="$args" ;; esac
-  printf '%s' "$out" | runs words "${exe:-$argv0}"
+  out="$(printf '%s' "$out" | /usr/bin/perl -e "$RUNS" words "${exe:-$argv0}")"
+  fact "Command line" "$(printf '%s' "$args" | HIDE_RELATIVE="$rel" INLINE_AT="$(printf '%s\n' "$out" | sed -n 's/^inlineat	//p')" mask words "$argv0")"
+  HIDE_RELATIVE="$rel" runs "$out"
   fact User "$user"
   fact Started "$(ps1 lstart "$pid") (running for $(ps1 etime "$pid"))"
   case "$(ps1 tty "$pid")" in '??'|'') fact Terminal "none: it runs in the background" ;; *) fact Terminal "$(ps1 tty "$pid")" ;; esac
@@ -521,7 +625,7 @@ inspect_launch() {
     [ -z "$args" ] || fact Arguments "$(printf '%s' "$args" | mask json)"
     [ -n "$prog" ] || prog="$(plist ProgramArguments.0 "$p")"
     [ -n "$args" ] || args="$(json1 "$prog")"
-    printf '%s' "$args" | runs json "$prog"
+    runs "$(printf '%s' "$args" | /usr/bin/perl -e "$RUNS" json "$prog")"
     v="$(plist BundleProgram "$p")"; [ -z "$v" ] || fact "Bundle program" "$(json1 "$v" | mask json)"
     v="$(plist AssociatedBundleIdentifiers "$p" json | jq -r 'if type == "array" then join(", ") else . end' 2>/dev/null)"
     [ -z "$v" ] || fact "Belongs to app" "$v"
@@ -556,7 +660,7 @@ inspect_launch() {
         [ -z "$prog" ] || fact Program "$(json1 "$prog" | mask json)"
         s="$(printf '%s\n' "$out" | /usr/bin/perl -ne '$a = 1, next if /^\targuments = \{$/; $a = 0 if /^\t\}/; print "$1\n" if $a && /^\t\t(.*)$/' \
           | jq -Rnc '[inputs]')"
-        [ "$s" = '[]' ] || { fact Arguments "$(printf '%s' "$s" | mask json)"; printf '%s' "$s" | runs json "$prog"; }
+        [ "$s" = '[]' ] || { fact Arguments "$(printf '%s' "$s" | mask json)"; runs "$(printf '%s' "$s" | /usr/bin/perl -e "$RUNS" json "$prog")"; }
       fi
       fortkeep_timeout "$QUICK" launchctl print-disabled "$domain" 2>/dev/null | grep -Fq "\"$label\" => disabled" \
         && fact "Turned off" "yes, launchd won't start it"

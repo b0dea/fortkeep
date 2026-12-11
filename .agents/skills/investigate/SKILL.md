@@ -34,7 +34,8 @@ Each command prints facts, one per line, never a file's contents. Run each form 
 
 Exit 1: it couldn't answer; its message says why. Exit 3: the path is private: say only "a private folder was
 excluded" and drop that lead. Values in command lines and arguments are hidden unless they are clearly not secret:
-`[hidden: N characters]` stays hidden, so never guess or ask what it was. A path with letters beyond ASCII can't be
+`[hidden: N characters]` stays hidden, so never guess or ask what it was. A plain word that is shown can still be a
+password: never copy a command line into a summary or the facts block. A path with letters beyond ASCII can't be
 passed from here: the person types `fortkeep inspect file "<path>"` in the Terminal app and pastes the output.
 
 A process's program, and its signature, are given only when the program file is confirmed: for the person's own

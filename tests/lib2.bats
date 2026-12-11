@@ -70,6 +70,11 @@ chrome_ext() {  # PROFILE ID NAME [LOCALE_KEY]
   [ "$(fortkeep_agent_script "$L/b.plist")" = /usr/local/bin/b ]
   plutil -replace Program -string /bin/zsh "$L/b.plist"; plutil -replace ProgramArguments -json '["b","/opt/x/b.sh"]' "$L/b.plist"
   [ "$(fortkeep_agent_script "$L/b.plist")" = /opt/x/b.sh ]
+  # The same for an inline command: the shell launchd runs is Program, whatever ProgramArguments' first word says.
+  plutil -replace ProgramArguments -json '["weekly","-c","brew upgrade"]' "$L/b.plist"
+  [ "$(fortkeep_agent_command "$L/b.plist")" = "brew upgrade" ]
+  plutil -replace Program -string /usr/local/bin/other "$L/b.plist"; plutil -replace ProgramArguments -json '["/bin/zsh","-c","brew upgrade"]' "$L/b.plist"
+  [ -z "$(fortkeep_agent_command "$L/b.plist")" ]
   plutil -remove Program "$L/b.plist"; plutil -replace ProgramArguments -json '["/usr/local/bin/b"]' "$L/b.plist"
   plutil -replace ProgramArguments -json '["/bin/zsh","-l","/opt/x/s.sh"]' "$L/a.plist"
   [ "$(fortkeep_agent_script "$L/a.plist")" = /opt/x/s.sh ]; [ -z "$(fortkeep_agent_command "$L/a.plist")" ]

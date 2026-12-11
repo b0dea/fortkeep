@@ -102,14 +102,19 @@ EOF
   [ "$status" -eq 0 ]; has "Program file: the file at that path now is not the one running (replaced or deleted since it started), so no signature is given for it"
   hasnt "Signature:"
 }
-@test "process: a shell or interpreter is named, with its inline code counted and its script file given" {
-  printf '700|1|%s|/bin/sh|/bin/sh -c echo hi there\n701|1|%s|/usr/bin/env|/usr/bin/env FOO=1 python3 -u %s/bin/job.py --fast\n' "$(me)" "$(me)" "$HOME" > "$BATS_TEST_TMPDIR/procs"
+@test "process: a shell or interpreter is named, its inline code hidden as one block, its script file given" {
+  printf '700|1|%s|/bin/sh|/bin/sh -c sleep 120; echo fakepassphrase > /dev/null; MYSQL_ROOT=hunter true\n701|1|%s|/usr/bin/env|/usr/bin/env FOO=1 python3 -u %s/bin/job.py --fast\n' "$(me)" "$(me)" "$HOME" > "$BATS_TEST_TMPDIR/procs"
   run "$I" process 700
   [ "$status" -eq 0 ]
+  has "Command line: /bin/sh -c [inline code: 8 words, not shown]"
   has "Interpreter: sh: its signature only says the interpreter is genuine, not what it runs"
-  has "Inline code: 1 argument(s) after -c or -e (not shown): for a shell or interpreter, code it runs"
+  has "Inline code: 1 argument(s) (not shown): code the shell or interpreter runs"
+  hasnt sleep fakepassphrase hunter
   run "$I" process 701
-  [ "$status" -eq 0 ]; has "Interpreter: python3: its signature only says the interpreter is genuine, not what it runs"
+  [ "$status" -eq 0 ]
+  has "Command line: /usr/bin/env FOO=1 python3 -u ~/bin/job.py --fast"
+  has "Wrapper: env runs python3; its signature says nothing about that program"
+  has "Interpreter: python3: its signature only says the interpreter is genuine, not what it runs"
   has "Script file: ~/bin/job.py; inspect it next"
 }
 @test "command lines: values are hidden unless they are clearly not secret" {
@@ -117,15 +122,17 @@ EOF
   args="$args DB_PW=dbpw42x MYSQL_ROOT=root42pw pass:12345 env:MYSECRETVAR --set=pw=setpw1x 734190"
   args="$args https://h.example/reset/hunter9pw https://h.example/key/HUNTERABCDEFGHIJ1 qwertyuiopasdfghjklzxcvbnmqq"
   args="$args /tmp/tok_ghp_abcdefghij/x serve --port 8080 --bind localhost:8080 me@host.example 10.0.0.1 v1.2.3"
-  args="$args python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end"
+  args="$args python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end 127.0.0.1:631"
+  args="$args tok1234abcdefgh@host.example Hunter12 123.456:8080 1234.5678.9012.3456 -k https://h.example/x -k 9876"
   printf '500|1|%s|/opt/t/tool|%s\n' "$(me)" "$args" > "$BATS_TEST_TMPDIR/procs"
   run "$I" process 500
   [ "$status" -eq 0 ]
   hasnt hunter2pw redispass1 apikey99x Pwd1234x x7secret 4821 482193 dbpw42x root42pw pass:1 MYSECRETVAR setpw1x 734190 \
-    hunter9pw HUNTERABC qwertyuiop ghp_abc
+    hunter9pw HUNTERABC qwertyuiop ghp_abc tok1234 Hunter12 123.456 1234.5678 9876
   for s in " -p [hidden: 9 characters]" " --pin [hidden: 4 characters]" " DB_PW=[hidden: 7 characters]" " MYSQL_ROOT=[hidden: 8 characters]" \
     " --set=pw=[hidden: 7 characters]" " https://h.example/reset/[hidden]" " /tmp/[hidden]/x" " serve --port 8080 --bind localhost:8080" \
-    " me@host.example 10.0.0.1 v1.2.3 python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end"; do
+    " me@host.example 10.0.0.1 v1.2.3 python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end 127.0.0.1:631" \
+    " -k https://h.example/x -k [hidden: 4 characters]"; do
     [[ "$output" == *"$s"* ]] || { echo "not shown: $s"; echo "$output"; return 1; }
   done
 }
@@ -156,6 +163,24 @@ EOF
   run "$I" file "$HOME/bin/id_deploy"; has "SHA-256: not given: its name says it may hold a secret"
   ln "$HOME/bin/run.sh" "$HOME/run-link.sh"
   run "$I" file "$HOME/bin/run.sh"; has "SHA-256: not given: the file has other names (hard links), and one may be private"
+  has "Type: not given: the file has other names (hard links), and one may be private"
+}
+@test "file: a file is read only through the handle that was checked, whatever is swapped in around it" {
+  mkdir -p "$HOME/Secret/d" "$HOME/pub/d"; printf '#!/bin/sh\nTOPSECRET\n' > "$HOME/Secret/d/x"; chmod +x "$HOME/Secret/d/x"
+  printf '#!/bin/sh\npublic\n' > "$HOME/pub/d/x"; chmod +x "$HOME/pub/d/x"; echo "~/Secret" > "$FORTKEEP_PRIVATE_PATHS"
+  want="$(shasum -a 256 "$HOME/Secret/d/x" | cut -d' ' -f1)"
+  # After the private check and before the open (the cloud-file check), the folder is swapped for a link into the
+  # private folder: the open file is the private one, and nothing about it is said.
+  stub stat '[ "$1 $2" = "-f %Sf" ] && [ -d "$HOME/pub/d" ] && [ ! -L "$HOME/pub/d" ] && { mv "$HOME/pub/d" "$HOME/pub/real"; ln -s "$HOME/Secret/d" "$HOME/pub/d"; }
+exec /usr/bin/stat "$@"'
+  run "$I" file "$HOME/pub/d/x"
+  [ "$status" -eq 3 ]; [ "$output" = "$REFUSED" ]
+  # After the open was checked and before the read (the owner and dates), the same swap: the read refuses a different file.
+  rm "$HOME/pub/d"; mv "$HOME/pub/real" "$HOME/pub/d"
+  stub stat 'case "$2" in %Su:*) [ -L "$HOME/pub/d" ] || { mv "$HOME/pub/d" "$HOME/pub/real"; ln -s "$HOME/Secret/d" "$HOME/pub/d"; } ;; esac
+exec /usr/bin/stat "$@"'
+  run "$I" file "$HOME/pub/d/x"
+  [ "$status" -eq 0 ]; has "Type: not read: the file changed while it was being read"; hasnt "$want" TOPSECRET
 }
 @test "file: an app gives its bundle id, version, program and signature" {
   a="$HOME/Applications/Tool.app"; app "$a" Tool; printf 'x' > "$a/Contents/MacOS/Tool"; chmod +x "$a/Contents/MacOS/Tool"
@@ -179,8 +204,22 @@ EOF
   SLOW=1 FORTKEEP_INSPECT_LIMIT=1 run "$I" file "$HOME/bin/tool"
   [ "$status" -eq 0 ]; has "Signature: couldn't read (codesign timed out after 1s)"
   stub stat '[ "$1 $2" = "-f %d" ] && sleep 5; exec /usr/bin/stat "$@"'
-  FORTKEEP_INSPECT_LIMIT=1 run "$I" file "$HOME/bin/tool"
+  FORTKEEP_INSPECT_QUICK=1 run "$I" file "$HOME/bin/tool"
   [ "$status" -eq 1 ]; [[ "$output" == *"didn't answer within 1s"* ]]
+}
+@test "file: the type comes before the hash, so a time limit on a huge file costs only the hash" {
+  mkfile -n 4g "$HOME/big.bin"; chmod +x "$HOME/big.bin"
+  FORTKEEP_INSPECT_LIMIT=3 run "$I" file "$HOME/big.bin"
+  [ "$status" -eq 0 ]; has "Type: application/octet-stream"; has "SHA-256: not computed (timed out after 3s)"
+}
+@test "file: an app partly kept in the cloud is not read, so macOS doesn't download it" {
+  a="$HOME/Applications/Cloud.app"; app "$a" Cloud; printf 'x' > "$a/Contents/MacOS/Cloud"
+  stub stat '[ "$1 $2 $3" = "-f %Sf '"$a"'/Contents/MacOS/Cloud" ] && { echo dataless; exit 0; }; exec /usr/bin/stat "$@"'
+  run "$I" file "$a"
+  [ "$status" -eq 0 ]; has "Kind: app"
+  has "Contents: not fully on this Mac: part of it is kept in the cloud, so its details, size and signature were not read (reading them would download it)"
+  hasnt "Bundle ID" "SHA-256" "Signature"
+  [ ! -e "$BATS_TEST_TMPDIR/codesign-ran" ]
 }
 @test "a private path is refused and nothing in it is named, by its own spelling, through a link or inside an app" {
   mkdir -p "$HOME/Secret/client"; printf 'x' > "$HOME/Secret/client/plan.pdf"; ln -s "$HOME/Secret" "$HOME/link"
@@ -190,9 +229,14 @@ EOF
     [ "$status" -eq 3 ] || { echo "not refused: $p ($status)"; return 1; }
     [ "$output" = "$REFUSED" ]
   done
-  # An app whose program leads into a private folder.
+  # An app whose program leads into a private folder, and one whose Info.plist does, refused before it is read.
   a="$HOME/Downloads/Evil.app"; app "$a" Evil; ln -s "$HOME/Secret/client/plan.pdf" "$a/Contents/MacOS/Evil"
   run "$I" file "$a"; [ "$status" -eq 3 ]; [ "$output" = "$REFUSED" ]
+  b="$HOME/Downloads/Evil2.app"; app "$HOME/Secret/client/Real.app" Real; mkdir -p "$b/Contents"
+  ln -s "$HOME/Secret/client/Real.app/Contents/Info.plist" "$b/Contents/Info.plist"
+  stub plutil 'touch "$BATS_TEST_TMPDIR/plutil-ran"; exec /usr/bin/plutil "$@"'
+  run "$I" file "$b"; [ "$status" -eq 3 ]; [ "$output" = "$REFUSED" ]; [ ! -e "$BATS_TEST_TMPDIR/plutil-ran" ]
+  rm "$BATS_TEST_TMPDIR/bin/plutil"
   # A process: its program (no signature for it), its arguments (also as file:// and @path) and, when it works in a
   # private folder, its relative names.
   printf '#!/bin/sh\n' > "$HOME/Secret/client/run"
@@ -238,7 +282,7 @@ EOF
     has "Label: com.example.agent"; has "Plist: ~/Library/LaunchAgents/com.example.agent.plist"
     has "Arguments: /bin/sh -c [hidden: 16 characters]"
     has "Interpreter: sh: its signature only says the interpreter is genuine, not what it runs"
-    has "Inline code: 1 argument(s) after -c or -e, 16 characters (not shown): for a shell or interpreter, code it runs"
+    has "Inline code: 1 argument(s), 16 characters (not shown): code the shell or interpreter runs"
     has "RunAtLoad: true"; has "StartInterval: 300"; has "Environment variable names: API_TOKEN (values not shown)"
     has "Loaded: yes, in gui/$(id -u)"; has "state: running"; has "pid: 4242"; has "last exit code: 0"
     has "Turned off: yes, launchd won't start it"
@@ -270,11 +314,41 @@ EOF
     '<string>/usr/bin/osascript</string><string>-e</string><string>do shell script "echo hi"</string><string>-e</string><string>beep</string>'
   run "$I" launch com.example.o
   [ "$status" -eq 0 ]; has "Interpreter: osascript: its signature only says the interpreter is genuine, not what it runs"
-  has "Inline code: 2 argument(s) after -c or -e, 29 characters (not shown): for a shell or interpreter, code it runs"
+  has "Inline code: 2 argument(s), 29 characters (not shown): code the shell or interpreter runs"
   agent "$HOME/Library/LaunchAgents/com.example.e.plist" com.example.e "<string>/usr/bin/env</string><string>python3</string><string>$HOME/.x/job.py</string>"
   run "$I" launch com.example.e
-  [ "$status" -eq 0 ]; has "Interpreter: python3: its signature only says the interpreter is genuine, not what it runs"
+  [ "$status" -eq 0 ]; has "Wrapper: env runs python3; its signature says nothing about that program"
+  has "Interpreter: python3: its signature only says the interpreter is genuine, not what it runs"
   has "Script file: ~/.x/job.py; inspect it next"
+}
+@test "launch: wrappers are looked through to the program they run, or named when that can't be told" {
+  w() {  # LABEL ARGS... — a launch item with these arguments; prints what inspect says about what it runs
+    local l="$1" x="" a; shift
+    for a in "$@"; do x="$x<string>$a</string>"; done
+    agent "$HOME/Library/LaunchAgents/$l.plist" "$l" "$x"
+    run "$I" launch "$l"; [ "$status" -eq 0 ]
+  }
+  w com.example.w1 /usr/bin/nohup /usr/bin/caffeinate -i -t 60 /usr/bin/nice -n 5 "$HOME/.x/agent" --run
+  has "Wrapper: nohup runs /usr/bin/caffeinate; its signature says nothing about that program"
+  has "Wrapper: caffeinate runs /usr/bin/nice; its signature says nothing about that program"
+  has "Wrapper: nice runs ~/.x/agent; its signature says nothing about that program"
+  w com.example.w2 /usr/bin/sudo -E -u root /bin/sh -c 'echo hi'
+  has "Wrapper: sudo runs /bin/sh; its signature says nothing about that program"; has "Interpreter: sh: its signature only says the interpreter is genuine, not what it runs"
+  w com.example.w3 /usr/bin/timeout --weird 5 "$HOME/.x/agent"
+  has "Wrapper: timeout runs another program; its signature says nothing about that program"; hasnt "Interpreter"
+  w com.example.w4 /usr/bin/open -a Helper
+  has "Wrapper: open runs another program; its signature says nothing about that program"
+  w com.example.w5 /usr/bin/env -S "python3 -u $HOME/.x/s.py"
+  has "Wrapper: env runs python3; its signature says nothing about that program"; has "Script file: ~/.x/s.py; inspect it next"
+  w com.example.w6 /usr/bin/awk -F: '{ print $1 }' /etc/hosts
+  has "Interpreter: awk: its signature only says the interpreter is genuine, not what it runs"
+  has "Inline code: 1 argument(s), 12 characters (not shown): code the shell or interpreter runs"
+  w com.example.w7 /usr/bin/java -cp lib -jar "$HOME/.x/app.jar"
+  has "Script file: ~/.x/app.jar; inspect it next"
+  w com.example.w8 /usr/bin/ruby -I lib -r json tool.rb
+  has "Script file: tool.rb (relative to its working folder); inspect it next"
+  w com.example.w9 /usr/bin/python3 --weird job.py
+  has "Script file: first file argument (may be an option's value): job.py (relative to its working folder); inspect it next"
 }
 @test "listeners: every listening socket, loopback included, with its program's path when it can be confirmed" {
   printf '46876|1|root|/usr/sbin/cupsd|cupsd\n96198|1|%s|/opt/homebrew/bin/node|node\n' "$(me)" > "$BATS_TEST_TMPDIR/procs"
@@ -322,6 +396,10 @@ EOF
   run "$I" recent
   [ "$status" -eq 0 ]; [[ "$output" == *"/a?b?c?d?e.plist"* ]]
   printf '%s' "$output" | /usr/bin/perl -ne 'exit 1 if /\xe2\x80[\xa8\xae\x8b]|\xef\xbb\xbf/'
+  # Combining marks stacked on one letter are cut to 4; an invisible Hangul filler is replaced.
+  rm "$HOME/Library/LaunchAgents/"*; touch "$HOME/Library/LaunchAgents/$(printf 'z\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81\xcc\x81y\xe3\x85\xa4w.plist')"
+  run "$I" recent
+  [ "$status" -eq 0 ]; [[ "$output" == *"/z"$'\xcc\x81\xcc\x81\xcc\x81\xcc\x81'"y?w.plist"* ]]
   printf '500|501|%s|/bin/tool|/bin/tool\n501|1|%s|/bin/pa\377rent|x\n' "$(me)" "$(me)" > "$BATS_TEST_TMPDIR/procs"
   run "$I" process 500
   [ "$status" -eq 0 ]; [[ "$output" == *"Started by: pa"$'\xef\xbf\xbd'"rent (501)"* ]]

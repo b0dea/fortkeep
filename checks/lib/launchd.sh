@@ -29,7 +29,7 @@ fortkeep_agent_script() {  # PLIST — the file the job runs (the script, when a
 
 fortkeep_agent_command() {  # PLIST — the inline command of a shell job run with -c (or -lc), else nothing
   plutil -convert json -o - "$1" 2>/dev/null | jq -er '(.ProgramArguments // []) as $a
-    | if ($a[0] // "" | split("/") | last | IN("sh", "bash", "zsh")) then
+    | if (.Program // $a[0] // "" | split("/") | last | IN("sh", "bash", "zsh")) then
         first(range(1; $a | length) | select($a[.] | test("^-[a-zA-Z]*c$")) | $a[. + 1] // empty) // empty
       else empty end'
 }
