@@ -467,8 +467,11 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged" ]
   [[ "$(field note)" == "Not looked in, as macOS keeps the weekly job out: ~/Downloads"* ]]
   output="$o"; [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
-  # The next run of any other kind completes that sweep with the folder it left out, once: the result is stored whole.
+  # The next run of any other kind completes that sweep with the folder it left out, once: the result is stored whole,
+  # with what it found there (a task that runs when the folder is opened is a lower-confidence finding).
+  mkdir -p "$HOME/Downloads/got/.vscode"; printf '{"tasks":[{"runOptions":{"runOn":"folderOpen"},"command":"echo hi"}]}' > "$HOME/Downloads/got/.vscode/tasks.json"; commit "$HOME/Downloads/got"
   chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago; ~/Downloads swept now)" ]
+  [[ "$(field note)" == *"1 lower-confidence finding(s)"*".vscode/tasks.json"* ]]
   chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago)" ]
   # A weekly run that could read no code folder at all says so; the run that completes it gives the answer there is.
   rm -rf "$HOME/dev"; kept_out() { chmod +a "everyone deny list" "$HOME/Downloads"; sweep; chmod -N "$HOME/Downloads"; }

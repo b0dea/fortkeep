@@ -5,6 +5,10 @@ What changed in each release, for someone deciding whether to update. Each
 
 ## 0.1.9
 
+- **After you update, two things to do once.** Type `fortkeep update` a second time: the update that brings this
+  release still runs the old updater, and the second run refreshes the installed scan hook. Then repeat the steps of
+  the BL-AI-04 lesson (they need your admin password): the root-owned guard check fails until your managed settings
+  carry the new `"onFailure": "block"` setting, which needs Claude Code 2.1.295 or later.
 - **The weekly repo sweep finds repos nested inside another.** It looked four folders deep, so submodules, vendored
   clones and the checkouts of a test harness were never swept. The weekly check, `fortkeep check` typed in the
   Terminal app and `fortkeep scan` now look eleven deep; a check your agent runs keeps the old depth, to stay quick.
@@ -27,7 +31,8 @@ What changed in each release, for someone deciding whether to update. Each
 - **The weekly check no longer reports five checks as unreadable every week.** macOS keeps a background job out of
   Desktop, Documents, Downloads and the browsers' data. For the browser profile checks and the key-file check, the
   weekly job now keeps the answer of the last review that could read them, with its date, for 35 days. Its repo
-  sweep covers the folders it can read and names the ones it couldn't; your next `fortkeep check` sweeps those too.
+  sweep covers the folders it can read and names the ones it couldn't; your next review sweeps those too (one your agent runs looks four folders deep there,
+  `fortkeep check` in the Terminal app eleven).
 - **The weekly check can send its review on, by mail or chat.** Put a program of your own at
   `~/.config/fortkeep/notify`: each week that something fails and isn't accepted, it gets the list as text, new
   ones first. Accept a control you mean to keep (`fortkeep accept ID "reason"`) and it stops coming. See
@@ -49,11 +54,13 @@ What changed in each release, for someone deciding whether to update. Each
   each check found for every item not met, and whether fortkeep fixes it, it needs an admin step or you follow a
   lesson. It holds file names and paths from your Mac, so it is for you and people you trust, not for sharing.
 - **A new optional control looks for secrets left in coding agents' transcripts** (BL-SE-10, NICE). When a command
-  prints a `.env` file or a token, coding agents keep it in their session files for good. The check
-  counts values that look like secrets in Claude Code's, Claude Desktop's and Codex's sessions, per folder and per kind, and never shows one. Its fix replaces them with
-  `[REDACTED]` and, with your yes, does so again before each weekly review. Nothing it redacts is backed up, since a
-  backup would keep the secrets, so it can't be undone; undo only turns the weekly redaction off. Revoke any secret
-  it finds: it was readable until then.
+  prints a `.env` file or a token, coding agents keep it in their session files for good. The check counts values
+  that look like secrets in Claude Code's, Claude Desktop's and Codex's sessions, per folder and per kind, and never
+  shows one. Its fix replaces them with `[REDACTED]` and, with your yes, does so again before each weekly review.
+  Nothing it redacts is backed up, since a backup would keep the secrets, so it can't be undone; undo only turns the
+  weekly redaction off. Revoke any secret it finds: it was readable until then. Once the weekly redaction or the
+  update job's extra steps are turned on, BL-AI-03 asks that agents be denied edits to `~/.config/fortkeep`, as for
+  the notify program.
 - **New skill: `/investigate`.** When something looks odd, such as a process, app or launch item you don't recognise,
   a new item since your baseline, or a lower-confidence finding, the agent can now look closer, one step at a time,
   and tell you whether it looks expected, with the facts behind its verdict. It only reads: it never stops, removes

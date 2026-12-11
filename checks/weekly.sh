@@ -172,7 +172,12 @@ elif [ -e "$M" ]; then
     said="$(printf '%s\n' "$out" | tail -n 1)"; n="$(printf '%s\n' "$said" | sed -n 's/^Redacted \([0-9]*\) value.*/\1/p')"
     kinds="$(printf '%s\n' "$said" | sed -n 's/^Redacted [0-9]* value(s) in [0-9]* transcript file(s): \([^;]*\).*/\1/p')"
     kinds="${kinds%.}"
-    [ "${n:-0}" -eq 0 ] || notify "Redacted $n value(s) that looked like secrets from your coding agents' transcripts ($kinds). They were readable there until now: revoke those keys and tokens, and make new ones. Details: ~/Library/Logs/fortkeep-weekly.log"
+    if [ "${n:-0}" -gt 0 ]; then
+      # The review now passes, so this is the only word of it: a banner, and the notify program when there is one.
+      msg="Redacted $n value(s) that looked like secrets from your coding agents' transcripts ($kinds). They were readable there until now: revoke those keys and tokens, and make new ones. Details: ~/Library/Logs/fortkeep-weekly.log"
+      notify "$msg"
+      printf '%s\n' "$msg" | hand_on "fortkeep: secrets redacted from agent transcripts"
+    fi
   else
     echo "transcript redaction failed (exit $?)"
   fi

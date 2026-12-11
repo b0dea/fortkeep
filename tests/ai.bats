@@ -403,6 +403,8 @@ good_managed() {
   chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/notify"* ]]
   rm "$HOME/.config/fortkeep/notify"; touch "$HOME/.config/fortkeep/transcript-scrub-weekly"   # the weekly redaction opt-in too
   chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/transcript-scrub-weekly"* ]]
+  rm "$HOME/.config/fortkeep/transcript-scrub-weekly"; touch "$HOME/.config/fortkeep/weekly-update-also"   # and the update job's opt-in
+  chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/weekly-update-also"* ]]
   jq -n '{permissions:{deny:["Edit(/settings.json)", "Edit(~/.config/fortkeep/**)"]}}' > "$C1/settings.json"
   chk BL-AI-03; [ "$(field status)" = PASS ]
 }

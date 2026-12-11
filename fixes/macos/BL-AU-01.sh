@@ -16,6 +16,7 @@ stop() {  # MESSAGE — finish as MANUAL
 case "$1" in
   apply)
     if [ -f "$PLIST" ] && launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 &&
+       ! plutil -extract Program raw "$PLIST" >/dev/null 2>&1 &&
        [ "$(plutil -extract ProgramArguments.0 raw "$PLIST" 2>/dev/null)" = "$JOB" ] &&
        ! plutil -extract ProgramArguments.1 raw "$PLIST" >/dev/null 2>&1; then
       echo "nothing to change: the weekly update job is installed and loaded"; exit 0

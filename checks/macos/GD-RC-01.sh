@@ -48,7 +48,9 @@ finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it f
       PASS|NA)
         local ws ev wn
         ws="$(jq -r '.status' <<<"$weekly")"; ev="$(jq -r '.evidence' <<<"$weekly")"; wn="$(jq -r '.note' <<<"$weekly")"
-        if [ "$ws" = NA ] && [ "$1" = PASS ]; then ws=PASS; ev="$2"; wn="$note"; fi
+        # What this run found in those folders (lower-confidence findings, repos only partly read) is kept too.
+        if [ "$ws" = NA ] && [ "$1" = PASS ]; then ws=PASS; ev="$2"; wn="$note"
+        elif [ "$1" = PASS ] && [ -n "$note" ]; then wn="${wn:+$wn }$note"; fi
         case "$wn" in *"a private folder was excluded"*) ;; *) wn="$wn$skipped"; wn="${wn# }" ;; esac
         { safe && jq -c --arg s "$ws" --arg e "$ev" --arg n "$wn" '{status: $s, evidence: $e, note: $n, time, scanner}' <<<"$weekly" > "$STORE.tmp" \
           && mv -f "$STORE.tmp" "$STORE"; } 2>/dev/null || rm -f "$STORE.tmp" 2>/dev/null   # not stored: the next run sweeps them again
