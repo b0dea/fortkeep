@@ -99,16 +99,11 @@ fortkeep_enabled_extensions() {  # BROWSER PROFILE_DIR — fortkeep_extensions w
   fortkeep_extensions "$1" "$2" | OFF="$off" awk -F '\t' 'BEGIN { n = split(ENVIRON["OFF"], a, "\n"); for (i = 1; i <= n; i++) skip[a[i]] = 1 } !($1 in skip)'
 }
 
-fortkeep_profile_kept_out() {  # PROFILE_DIR — true when the folder is there and this process may not list it: macOS
-  # privacy settings keep a background job out of a browser's data
-  [ -d "$1" ] && ! ls "$1" >/dev/null 2>&1
-}
-
 fortkeep_extensions_readable() {  # BROWSER PROFILE_DIR — fails when the extension list exists but cannot be read
   if [ "$1" = Firefox ]; then
     [ ! -e "$2/extensions.json" ] || jq -e . "$2/extensions.json" >/dev/null 2>&1
   else
-    ! fortkeep_profile_kept_out "$2" || return 1  # kept out of the profile, its Extensions folder would look absent
+    ! fortkeep_kept_out_of "$2" || return 1  # kept out of the profile, its Extensions folder would look absent
     [ ! -e "$2/Extensions" ] || { [ -d "$2/Extensions" ] && [ -r "$2/Extensions" ] && [ -x "$2/Extensions" ]; }
   fi
 }

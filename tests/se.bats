@@ -102,7 +102,13 @@ sock() { /usr/bin/python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).b
 @test "BL-SE-03 an unreadable folder → ERROR with evidence" {
   mkdir -p "$HOME/Downloads"; chmod 000 "$HOME/Downloads"
   chk BL-SE-03; chmod 755 "$HOME/Downloads"
-  if [ "$(id -u)" -ne 0 ]; then [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]; [[ "$(field note)" == *Downloads* ]]; [ "$(field kept_out)" = true ]; fi
+  if [ "$(id -u)" -ne 0 ]; then [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]; [[ "$(field note)" == *Downloads* ]]; [ "$(field kept_out)" = null ]; fi
+}
+@test "BL-SE-03 a folder of yours macOS privacy keeps this process out of → ERROR marked kept_out; a key file found elsewhere is a FAIL marked partial" {
+  mkdir -p "$HOME/Downloads"; chmod +a "everyone deny list" "$HOME/Downloads"
+  chk BL-SE-03; o="$output"; touch "$HOME/id_rsa"; chk BL-SE-03; chmod -N "$HOME/Downloads"
+  [ "$(field status)" = FAIL ]; [ "$(field partial)" = true ]; [[ "$(field note)" == *"blocked reading: ~/Downloads"* ]]
+  output="$o"; [ "$(field status)" = ERROR ]; [ "$(field kept_out)" = true ]
 }
 @test "BL-SE-07 keys older than a year → FAIL; recent → PASS" {
   key fresh "pw"

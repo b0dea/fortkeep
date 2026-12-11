@@ -417,30 +417,50 @@ said_private() { mkdir -p "$T/reports/.approvals"; printf '%s\n' "$1" > "$T/repo
   [ "$status" -eq 0 ]; [ "$(res BL-OS-01 status)" = PASS ]
 }
 
-@test "the weekly run keeps the last answer a review could read when macOS keeps a check out: dated, for 35 days, and only for that kind of ERROR" {
+# A check that answers PASS (or what the file `answer` beside it holds) until the file `blocked` sits beside it, then as
+# one macOS keeps out. The check file itself stays the same: an answer is kept for the check that gave it.
+kept_checks() {
+  mk ok 'if [ -e "${0%/*}/blocked" ]; then echo "{\"id\":\"BL-OS-01\",\"status\":\"ERROR\",\"evidence\":\"kept out\",\"note\":\"\",\"kept_out\":true}"
+elif [ -e "${0%/*}/answer" ]; then cat "${0%/*}/answer"
+else echo "{\"id\":\"BL-OS-01\",\"status\":\"PASS\",\"evidence\":\"fine\",\"note\":\"\"}"; fi'
+  mk ok6 'if [ -e "${0%/*}/blocked" ]; then echo "{\"id\":\"BL-OS-06\",\"status\":\"ERROR\",\"evidence\":\"broke\",\"note\":\"\"}"
+else echo "{\"id\":\"BL-OS-06\",\"status\":\"PASS\",\"evidence\":\"x\",\"note\":\"\"}"; fi'
   echo '[{"id":"BL-OS-01","title":"One","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/ok.sh"},
-         {"id":"BL-OS-04","title":"Four","layer":"baseline","level":"NICE","source":"§1","check":"checks/fake/junk.sh"}]' > "$FORTKEEP_CONTROLS"
+         {"id":"BL-OS-06","title":"Six","layer":"baseline","level":"NICE","source":"§1","check":"checks/fake/ok6.sh"}]' > "$FORTKEEP_CONTROLS"
   K="$HOME/.config/fortkeep/last-answers.json"
+}
+seen() { jq --arg o "$(date -u -v"$1" +%Y%m%dT%H%M%SZ)" '.["BL-OS-01"].seen = $o' "$K" > "$K.x" && mv "$K.x" "$K"; }  # +2d, -36d
+
+@test "the weekly run keeps the last answer a review could read when macOS keeps a check out: dated, for 35 days, and only for that kind of ERROR" {
+  kept_checks
   run "$T/checks/run.sh"; [ "$status" -eq 0 ]; [ "$(res BL-OS-01 status)" = PASS ]; day="$(date -u +%F)"
-  mk ok 'echo "{\"id\":\"BL-OS-01\",\"status\":\"ERROR\",\"evidence\":\"kept out\",\"note\":\"\",\"kept_out\":true}"'
+  touch "$T/checks/fake/blocked"
   for n in 1 2; do   # twice: the answer stands from the day it was read, and its evidence doesn't grow
     sleep 1; run "$T/checks/run.sh" --weekly; [ "$status" -eq 0 ]
     [ "$(res BL-OS-01 status)" = PASS ]
     [ "$(res BL-OS-01 evidence)" = "fine (as of $day: macOS keeps the weekly job out of this, so the last review that could read it stands)" ]
-    [ "$(res BL-OS-04 status)" = ERROR ]   # an ERROR of another kind is never replaced
+    [ "$(res BL-OS-06 status)" = ERROR ]   # an ERROR of another kind keeps its own answer, though a PASS is stored for it
   done
   sleep 1; run "$T/checks/run.sh"; [ "$(res BL-OS-01 status)" = ERROR ]; [ "$(res BL-OS-01 note)" = "" ]   # any other run says it couldn't read
-  jq --arg o "$(date -u -v-36d +%Y%m%dT%H%M%SZ)" '.["BL-OS-01"].seen = $o' "$K" > "$K.x" && mv "$K.x" "$K"
-  sleep 1; run "$T/checks/run.sh" --weekly; [ "$status" -eq 0 ]
-  [ "$(res BL-OS-01 status)" = ERROR ]; [[ "$(res BL-OS-01 note)" == *"fortkeep check in the Terminal app"* ]]
+  for d in -36d +2d; do   # too old, or dated ahead of this Mac's clock
+    seen "$d"; sleep 1; run "$T/checks/run.sh" --weekly; [ "$status" -eq 0 ]
+    [ "$(res BL-OS-01 status)" = ERROR ]; [[ "$(res BL-OS-01 note)" == *"fortkeep check in the Terminal app"* ]]
+  done
 }
-@test "the kept answers are never read through a symlink, and an accepted decision still applies to a kept FAIL" {
-  echo '[{"id":"BL-OS-02","title":"Two","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/bad.sh"}]' > "$FORTKEEP_CONTROLS"
-  K="$HOME/.config/fortkeep/last-answers.json"
-  run "$T/checks/run.sh"; [ "$(res BL-OS-02 status)" = FAIL ]
-  mk bad 'echo "{\"id\":\"BL-OS-02\",\"status\":\"ERROR\",\"evidence\":\"kept out\",\"note\":\"\",\"kept_out\":true}"'
-  echo '{"BL-OS-02":{"reason":"on purpose","date":"2026-01-01"}}' > "$FORTKEEP_ACCEPTED"
-  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-02 status)" = ACCEPTED ]; [ "$(res BL-OS-02 note)" = "on purpose" ]
-  jq '.["BL-OS-02"].status = "PASS"' "$K" > "$BATS_TEST_TMPDIR/forged"; rm "$K"; ln -s "$BATS_TEST_TMPDIR/forged" "$K"
-  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-02 status)" = ERROR ]
+@test "an answer is kept only when the check read everything, and stands only for the same check, a plain store and an accepted decision" {
+  kept_checks
+  A="$T/checks/fake/answer"
+  echo '{"id":"BL-OS-01","status":"FAIL","evidence":"found one","note":"","partial":true}' > "$A"
+  run "$T/checks/run.sh"; [ "$(res BL-OS-01 status)" = FAIL ]
+  touch "$T/checks/fake/blocked"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ERROR ]   # a FAIL that read only part is no answer to keep
+  rm "$T/checks/fake/blocked"; echo '{"id":"BL-OS-01","status":"FAIL","evidence":"found one","note":""}' > "$A"
+  sleep 1; run "$T/checks/run.sh"; touch "$T/checks/fake/blocked"
+  echo '{"BL-OS-01":{"reason":"on purpose","date":"2026-01-01"}}' > "$FORTKEEP_ACCEPTED"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ACCEPTED ]; [ "$(res BL-OS-01 note)" = "on purpose" ]
+  jq '.["BL-OS-01"].status = "PASS"' "$K" > "$BATS_TEST_TMPDIR/forged"; cp "$K" "$BATS_TEST_TMPDIR/real"; rm "$K"; ln -s "$BATS_TEST_TMPDIR/forged" "$K"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ERROR ]   # never read through a symlink
+  [ "$(jq -r '.["BL-OS-01"].status' "$BATS_TEST_TMPDIR/forged")" = PASS ]            # nor written through one
+  rm "$K"; cp "$BATS_TEST_TMPDIR/real" "$K"; echo '# a newer release of this check' >> "$T/checks/fake/ok.sh"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ERROR ]   # the check changed since it answered
 }

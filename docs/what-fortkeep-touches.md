@@ -135,9 +135,10 @@ your answer later in System Settings → Privacy & Security → Files and Folder
 
 The weekly job runs in the background, where macOS gives it no such prompt and keeps it out of those three folders and
 of the browsers' data, whatever your terminal may read. For the checks that need them (the four browser profile
-checks and BL-SE-03), the weekly job keeps the answer of the last review that could read them, with its date, for 35
-days; after that it reports ERROR and asks you to type `fortkeep check` in the Terminal app. Its repo sweep covers
-the code folders it can read and names Desktop and Downloads as not looked in.
+checks and BL-SE-03), the weekly job keeps the answer of the last review that could read them in full, with its date,
+for 35 days or until an update changes the check; after that it reports ERROR and asks you to type `fortkeep check`
+in the Terminal app. Its repo sweep covers the code folders it can read and names Desktop and Downloads as not looked
+in; the next review from a terminal or an agent sweeps them too.
 
 ## How long a run takes
 

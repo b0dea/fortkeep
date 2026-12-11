@@ -457,13 +457,22 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   sweep; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"Command Line Tools"* ]]
   [[ "$(field note)" == *"xcode-select --install"* ]]; [ ! -e "$HOME/.config/fortkeep/repo-sweep.json" ]
 }
-@test "GD-RC-01 a code folder macOS won't let it read is ERROR naming it, not a PASS; the weekly job sweeps the rest and names it" {
+@test "GD-RC-01 a code folder it can't read is ERROR naming it, not a PASS; the weekly job, kept out by macOS privacy, sweeps the rest and the next review sweeps it all" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"
-  repo "$HOME/dev/app"; mkdir -p "$HOME/Downloads"; chmod 000 "$HOME/Downloads"
-  chk GD-RC-01; o="$output"; sweep; chmod 755 "$HOME/Downloads"
+  repo "$HOME/dev/app"; repo "$HOME/Downloads/got"; chmod 000 "$HOME/Downloads"
+  sweep; chmod 755 "$HOME/Downloads"
+  [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
+  chmod +a "everyone deny list" "$HOME/Downloads"   # as macOS privacy leaves a background job: its own folder, yet not listable
+  chk GD-RC-01; o="$output"; sweep; chmod -N "$HOME/Downloads"
   [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged" ]
   [[ "$(field note)" == "Not looked in, as macOS keeps the weekly job out: ~/Downloads"* ]]
   output="$o"; [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
+  # Any other run completes that sweep: only the folder it left out, each time, as the weekly result stays stored.
+  for n in 1 2; do
+    chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago; ~/Downloads swept now)" ]
+  done
+  gap "$HOME/Downloads/got"
+  chk GD-RC-01; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"/Downloads/got:postcss.config.js"* ]]
   rm -rf "$HOME/dev" "$HOME/.config/fortkeep/repo-sweep.json"; chmod 000 "$HOME/Downloads"
   chk GD-RC-01; chmod 755 "$HOME/Downloads"
   [ "$(field status)" = ERROR ]; [ "$(field evidence)" = "Could not read every code folder" ]

@@ -168,9 +168,9 @@ firefox() {  # PREFS_LINE EXTENSIONS_JSON — one Firefox profile
 }
 @test "a browser profile this process may not open is an ERROR marked kept_out in all four profile checks, never a PASS" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"
-  # As macOS privacy settings leave a background job: the files can be seen, but not read or listed.
-  chrome Default '{}'; mkdir -p "$P/Extensions"; chmod 000 "$P/Preferences"; chmod 111 "$P"; outs=()
-  for id in BL-BR-01 BL-BR-02 BL-BR-03 BL-BR-04; do chk "$id"; outs+=("$output"); done; chmod 700 "$P"; chmod 600 "$P/Preferences"
+  # As macOS privacy settings leave a background job: its own folder, whose files it can see but not list or read.
+  chrome Default '{}'; mkdir -p "$P/Extensions"; chmod +a "everyone deny list" "$P"; chmod +a "everyone deny read" "$P/Preferences"; outs=()
+  for id in BL-BR-01 BL-BR-02 BL-BR-03 BL-BR-04; do chk "$id"; outs+=("$output"); done; chmod -N "$P" "$P/Preferences"
   for output in "${outs[@]}"; do
     [ "$(field status)" = ERROR ]; [ "$(field kept_out)" = true ]
     [ "$(field evidence)" = "macOS privacy settings kept this from reading Chrome (Default)" ]
@@ -263,6 +263,7 @@ EOS"; }
   chrome Default '{}'; mkdir -p "$P/Extensions"; chmod 000 "$P/Extensions"
   chk BL-BR-04; chmod 700 "$P/Extensions"
   [ "$(field status)" = FAIL ]; [[ "$(field note)" == *MetaMask* ]]; [[ "$(field note)" == *"Could not read: Chrome (Default)"* ]]
+  [ "$(field partial)" = true ]   # not an answer for the weekly job to keep: it read only part
 }
 @test "BL-BR-01..03 a profile that fails outranks one that can't be read, and the note names it" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"

@@ -10,7 +10,7 @@ total=0; without=""; unread=""; damaged=""
 while IFS="$(printf '\t')" read -r b p; do
   [ -n "$b" ] || continue
   total=$((total + 1)); ok=0
-  fortkeep_extensions_readable "$b" "$p" || { unread="$unread, $b ($(basename "$p"))"; fortkeep_profile_kept_out "$p" || damaged=1; continue; }
+  fortkeep_extensions_readable "$b" "$p" || { unread="$unread, $b ($(basename "$p"))"; fortkeep_kept_out_of "$p" || damaged=1; continue; }
   case "$b" in Brave*) ok=1 ;; esac
   while IFS="$(printf '\t')" read -r id name; do
     case " $IDS " in *" $id "*) ok=1 ;; esac
@@ -22,7 +22,7 @@ EOT
 done <<EOF2
 $profiles
 EOF2
-if [ -n "$without" ]; then fortkeep_result "$ID" FAIL "No content blocker in some browser profiles" "Missing in: ${without#, }${unread:+. Could not read: ${unread#, }}$pn"
+if [ -n "$without" ]; then fortkeep_result "$ID" FAIL "No content blocker in some browser profiles" "Missing in: ${without#, }${unread:+. Could not read: ${unread#, }}$pn" | fortkeep_flag "${unread:+partial}"
 elif [ -n "$unread" ] && [ -z "$damaged" ]; then fortkeep_kept_out "$ID" "macOS privacy settings kept this from reading ${unread#, }" "${pn# }"
 elif [ -n "$unread" ]; then fortkeep_result "$ID" ERROR "Couldn't read the extensions of ${unread#, }" "The extension list is unreadable or damaged$pn"
 else fortkeep_result "$ID" PASS "uBlock Origin or Brave shields in all $total browser profiles" "${pn# }"; fi
