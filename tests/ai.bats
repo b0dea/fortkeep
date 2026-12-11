@@ -194,7 +194,12 @@ good_managed() {
 @test "BL-AI-04 a managed hook that lets the call through when the hook itself fails → FAIL" {
   root_stat; good_managed
   jq 'del(.hooks.PreToolUse[0].hooks[0].onFailure)' "$(managed)" > "$BATS_TEST_TMPDIR/m"; mv "$BATS_TEST_TMPDIR/m" "$(managed)"
-  chk BL-AI-04; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *onFailure* ]]
+  chk BL-AI-04; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"(agent-guard.sh)"*onFailure* ]]
+}
+@test "BL-AI-04 a hook group it can't read beside one for file edits → never PASS" {
+  root_stat; good_managed
+  jq '.hooks.PreToolUse = [.hooks.PreToolUse[0], {matcher: "Write", hooks: "x"}]' "$(managed)" > "$BATS_TEST_TMPDIR/m"; mv "$BATS_TEST_TMPDIR/m" "$(managed)"
+  chk BL-AI-04; [ "$(field status)" = ERROR ]
 }
 @test "BL-AI-04 a hook command of bash plus a quoted root-owned guard path → PASS" {
   root_stat; good_managed

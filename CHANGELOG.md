@@ -7,8 +7,8 @@ What changed in each release, for someone deciding whether to update. Each
 
 - **A guard that breaks now blocks.** Claude Code lets a command go ahead when a pre-command hook is missing, stops
   with an error or runs out of time, unless the hook says `"onFailure": "block"`. The managed settings fortkeep
-  installs and its own hooks now say so, and the root-owned guard check (BL-AI-04) fails until yours do: repeat its
-  lesson's steps once after updating. Needs Claude Code 2.1.295 or later.
+  installs and the guard in fortkeep's own folder now say so, and the root-owned guard check (BL-AI-04) fails until
+  yours do: repeat its lesson's steps once after updating. Needs Claude Code 2.1.295 or later.
 
 ## 0.1.8
 

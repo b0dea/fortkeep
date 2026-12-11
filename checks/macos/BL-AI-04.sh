@@ -53,8 +53,12 @@ if [ "$json" -eq 1 ]; then
     done <<EOT
 $hooks
 EOT
-    [ -z "$(fortkeep_tool_hooks "$m" Bash open; fortkeep_tool_hooks "$m" Write open)" ] \
-      || bad="$bad A pre-command hook lets the call go ahead when the hook itself is missing, stops with an error or runs out of time: repeat the lesson's steps, which install the settings with \"onFailure\": \"block\" on the hook."
+    open="$(fortkeep_tool_hooks "$m" Bash open && fortkeep_tool_hooks "$m" Write open)" \
+      || undecided="${undecided:+$undecided; }Managed settings: couldn't read the hooks in them (a bad matcher?)"
+    if [ -n "$open" ]; then
+      names="$(printf '%s\n' "$open" | while IFS= read -r h; do [ -n "$h" ] && exe="$(fortkeep_hook_script "$h")" && [ -n "$exe" ] && printf '%s\n' "${exe##*/}"; done | awk '!s[$0]++' | paste -sd, - | sed 's/,/, /g')"
+      bad="$bad A pre-command hook${names:+ ($names)} can let the call go ahead when it fails or runs out of time: repeat the lesson's steps, which install the settings with \"onFailure\": \"block\" on the hook."
+    fi
   fi
 fi
 # Updating only your own copy of a guard leaves the root copy stale: the same file name must mean the same bytes.
