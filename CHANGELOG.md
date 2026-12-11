@@ -36,6 +36,11 @@ What changed in each release, for someone deciding whether to update. Each
   with an error or runs out of time, unless the hook says `"onFailure": "block"`. The managed settings fortkeep
   installs and the guard in fortkeep's own folder now say so, and the root-owned guard check (BL-AI-04) fails until
   yours do: repeat its lesson's steps once after updating. Needs Claude Code 2.1.295 or later.
+- **The weekly update job can be installed for you.** A weekly update job (BL-AU-01) used to mean writing a script and a
+  LaunchAgent by hand. Now the agent can install one: every Monday it upgrades Homebrew formulae and nuclei's templates and
+  lists macOS updates. Homebrew casks, uv tools and global npm packages are upgraded only if you turn them on, uv and
+  npm only through Safe Chain with your package-age gate. A step that fails, or a formula still outdated afterwards, is named in a
+  notification and in the next review. A job of your own still counts.
 
 ## 0.1.8
 

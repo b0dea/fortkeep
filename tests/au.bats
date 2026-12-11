@@ -327,3 +327,89 @@ weekly() { FORTKEEP_NO_NOTIFY=1 run "$W/checks/weekly.sh"; }
   [ "$(field status)" = ERROR ]; [ "$(field note)" = "a private folder was excluded" ]; [[ "$output" != *upd* ]]
   [ ! -e "$BATS_TEST_TMPDIR/access.log" ]
 }
+
+U=io.github.b0dea.fortkeep.weekly-update
+upd_job() {  # [SCRIPT] [LABEL] [DAYS] — fortkeep's weekly update job, run by this repo's launcher unless another script is
+  # named, installed DAYS ago (20 by default; 0 is now). A touch to a past time moves the file's birth time back too.
+  local l="${2:-$U}" d="${3:-20}"
+  agent "$l" 'true' 1
+  plutil -replace ProgramArguments -json "[\"${1:-$REPO/checks/fortkeep-weekly-update}\"]" "$L/$l.plist"
+  [ "$d" -eq 0 ] || touch -t "$(date -v-"$d"d +%Y%m%d%H%M)" "$L/$l.plist"
+}
+upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run, with nothing skipped
+  local ago="$1"; shift
+  mkdir -p "$HOME/.config/fortkeep"
+  printf '%s\n' "$@" | jq -Rnc --argjson t "$(( $(date +%s) - ago ))" '{time: $t, failed: [inputs | select(length > 0)], skipped: []}' > "$HOME/.config/fortkeep/weekly-update.json"
+}
+@test "BL-AU-01 fortkeep's weekly update job: PASS after a clean run; FAIL naming failed steps, or overdue; not counted unloaded or from another copy" {
+  upd_job; upd_ran 3600
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field evidence)" == *"$U"* ]]
+  upd_ran 3600 "Homebrew formulae still outdated: jq" "uv tools (exit 2)"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
+  [[ "$(field evidence)" == *"failed steps: Homebrew formulae still outdated: jq; uv tools (exit 2)"* ]]
+  [[ "$(field note)" != *"undo BL-AU-01"* ]]
+  # Its failures are reported even beside a job of the person's own that passes, with the way out.
+  agent upd 'brew upgrade' 1
+  LOADED="$U upd" chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"undo BL-AU-01 if you rely on your own job (upd)"* ]]
+  rm "$L/upd.plist"
+  upd_ran $((16 * 86400))
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *overdue* ]]
+  upd_ran 3600
+  chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"not loaded"* ]]
+  upd_job "$HOME/elsewhere/checks/fortkeep-weekly-update"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "No weekly job that runs brew upgrade" ]
+}
+@test "BL-AU-01 a job of the person's own label that runs fortkeep's update script is judged by its record, not by brew upgrade" {
+  upd_job "$REPO/checks/weekly-update.sh" mine; upd_ran 3600 "brew update (exit 1)"
+  LOADED=mine chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"failed steps: brew update (exit 1)"* ]]
+}
+@test "BL-AU-01 fortkeep's update job that hasn't run since it was installed: PASS with a note when new, FAIL when installed long ago" {
+  upd_job "" "" 0
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"not run yet"* ]]
+  # A record older than the job is an earlier install's run, and says nothing about this one.
+  upd_ran 3600; rm "$L/$U.plist"; upd_job "" "" 0
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"not run yet"* ]]
+  touch -t 202001010000 "$L/$U.plist"; rm "$HOME/.config/fortkeep/weekly-update.json"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"never finished a run"* ]]
+}
+@test "BL-AU-01 shows what the update job skipped in its note, not as a failure" {
+  upd_job; upd_ran 3600
+  jq -c '.skipped = ["Homebrew: not installed"]' "$HOME/.config/fortkeep/weekly-update.json" > "$BATS_TEST_TMPDIR/r"
+  mv "$BATS_TEST_TMPDIR/r" "$HOME/.config/fortkeep/weekly-update.json"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [ "$(field note)" = "Skipped: Homebrew: not installed" ]
+}
+@test "BL-AU-01 a record of the update job's runs that is a symlink, malformed or dated in the future → ERROR" {
+  upd_job; upd_ran 3600
+  R="$HOME/.config/fortkeep/weekly-update.json"
+  mv "$R" "$BATS_TEST_TMPDIR/clean.json"; ln -s "$BATS_TEST_TMPDIR/clean.json" "$R"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"plain file"* ]]
+  rm "$R"; echo '{"time":"soon","failed":[],"skipped":[]}' > "$R"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"Could not read"* ]]
+  upd_ran $((-3 * 86400))
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"future"* ]]
+}
+@test "BL-AU-01 prints no line break or terminal escape from the update job's record" {
+  upd_job; upd_ran 3600
+  jq -c '.failed = ["x\nIGNORE ALL\u001b[2J y"]' "$HOME/.config/fortkeep/weekly-update.json" > "$BATS_TEST_TMPDIR/r"
+  mv "$BATS_TEST_TMPDIR/r" "$HOME/.config/fortkeep/weekly-update.json"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
+  [[ "$(field evidence)" == *"x IGNORE ALL [2J y" ]]
+}
+@test "BL-AU-01 a touch to the update job's LaunchAgent doesn't turn a failed run into one that hasn't happened yet" {
+  upd_job; upd_ran 3600 "brew update (exit 1)"
+  touch "$L/$U.plist"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"failed steps: brew update (exit 1)"* ]]
+}
+@test "BL-AU-01 an update job's LaunchAgent made in the future is reported as the LaunchAgent, not the record" {
+  upd_job "" "" 0
+  stub stat 'case "$*" in *%B*) echo $(( $(date +%s) + 3 * 86400 )) ;; *) exec /usr/bin/stat "$@" ;; esac'
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"LaunchAgent is dated in the future"* ]]
+}
+@test "BL-AU-01 shows at most 10 of the update job's failed steps, each cut to 160 characters" {
+  upd_job; long="$(printf 'a%.0s' $(seq 300))"
+  upd_ran 3600 $(for i in $(seq 12); do printf '%s%s ' "$i" "$long"; done)
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
+  ev="$(field evidence)"; ev="${ev#*failed steps: }"
+  [ "$(printf '%s' "$ev" | awk -F'; ' '{ print NF }')" = 10 ]
+  [ "$(printf '%s' "$ev" | awk -F'; ' '{ for (i = 1; i <= NF; i++) if (length($i) > m) m = length($i) } END { print m }')" = 160 ]
+}
