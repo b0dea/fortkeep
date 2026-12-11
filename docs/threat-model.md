@@ -203,7 +203,8 @@ People's Macs run signed releases: version tags signed by a maintainer whose SSH
   paths by spelling only, so a private folder reached through another spelling of its path may be read.
 - **The inspector's signature check and an app's details** (`checks/inspect.sh file`) are read by path after the
   private check (codesign and plutil take a path, not an open file): a file swapped in that moment for a link into a
-  private folder could have its signer, bundle id or version named. Its type and hash are never read that way.
+  private folder could have its signer, bundle id or version named. Its type and hash are never read that way. A file
+  or app program with other names (hard links) gets no type, hash or signature, since one of its names may be private.
 - **The weekly run** happens while the Mac is busy: OV-TP-02 can time out there, and BL-RC-03 can't read zsh aliases
   there.
 - **Signed releases.** No test yet covers refusing a release tag signed with a PGP key instead of an SSH key.

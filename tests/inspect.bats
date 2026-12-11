@@ -72,7 +72,7 @@ EOF
   [ "$status" -eq 0 ]
   has "Process: 500"
   has "Program: ~/bin/tool"
-  has "Command line: ~/bin/tool serve --token [hidden: 34 characters] --port 8080 https://example.com/dl/f.zip API_KEY=[hidden: 7 characters] -p[hidden: 6 characters] -u [hidden: 14 characters] -H Authorization: Basic [hidden: 12 characters] --bind localhost:8080 me@host"
+  has "Command line: ~/bin/tool serve --token [hidden: 34 characters] --port 8080 https://example.com/dl/f.zip API_KEY=[hidden: 7 characters] -p[hidden: 6 characters] -u [hidden: 14 characters] -H Authorization: Basic [hidden: 12 characters] --bind localhost:8080 [hidden: 7 characters]"
   has "Started by: zsh (100) < launchd (1)"
   has "Terminal: none: it runs in the background"
   has "Folder: ~/work"
@@ -117,6 +117,33 @@ EOF
   has "Interpreter: python3: its signature only says the interpreter is genuine, not what it runs"
   has "Script file: ~/bin/job.py; inspect it next"
 }
+@test "process: inline code is hidden whatever its spelling or wrapper; another program's -c is left alone" {
+  cat > "$BATS_TEST_TMPDIR/procs" <<P
+801|1|$(me)|/usr/bin/python3|/usr/bin/python3 -uc import os; os.system(fakesecretword)
+802|1|$(me)|/opt/homebrew/bin/node|/opt/homebrew/bin/node -pe require(child_process).execSync(fakesecretword)
+803|1|$(me)|/usr/bin/xargs|/usr/bin/xargs -n1 sh -c echo fakesecretword
+804|1|$(me)|/bin/bash|/bin/bash --rcfile /tmp/rc -c echo fakesecretword
+805|1|$(me)|/usr/bin/xargs|/usr/bin/xargs --weird sh -c echo fakesecretword
+806|1|$(me)|/usr/bin/gcc|/usr/bin/gcc -c x.c
+807|1|$(me)|/usr/bin/tar|/usr/bin/tar -c -f out.tar src
+808|1|$(me)|/usr/bin/curl|/usr/bin/curl -c jar https://x.example/
+809|1|$(me)|/bin/bash|/bin/bash --rcfile /tmp/rc /opt/x/job.sh
+810|1|$(me)|/usr/bin/python3|/usr/bin/python3 -W -c fakesecretword
+P
+  run "$I" process 801; hasnt fakesecretword "Script file"; has "Command line: /usr/bin/python3 -uc [inline code: 3 words, not shown]"
+  run "$I" process 802; hasnt fakesecretword "Script file"; has "Command line: /opt/homebrew/bin/node -pe [inline code: 1 words, not shown]"
+  run "$I" process 803; hasnt fakesecretword; has "Command line: /usr/bin/xargs -n1 sh -c [inline code: 2 words, not shown]"
+  has "Wrapper: xargs runs sh; its signature says nothing about that program"; has "Interpreter: sh: its signature only says the interpreter is genuine, not what it runs"
+  run "$I" process 804; hasnt fakesecretword "Script file"; has "Command line: /bin/bash --rcfile /tmp/rc -c [inline code: 2 words, not shown]"
+  run "$I" process 805; hasnt fakesecretword; has "Command line: /usr/bin/xargs --weird sh -c [inline code: 2 words, not shown]"
+  has "Wrapper: xargs runs another program; its signature says nothing about that program"
+  run "$I" process 806; has "Command line: /usr/bin/gcc -c x.c"; hasnt "inline code" "Inline code"
+  run "$I" process 807; has "Command line: /usr/bin/tar -c -f out.tar src"; hasnt "inline code"
+  run "$I" process 808; has "Command line: /usr/bin/curl -c jar https://x.example/"; hasnt "inline code"
+  # --rcfile takes a value: the script is the word after it. A word hidden as inline code is never named as a script.
+  run "$I" process 809; has "Script file: /opt/x/job.sh; inspect it next"
+  run "$I" process 810; hasnt fakesecretword "Script file"
+}
 @test "command lines: values are hidden unless they are clearly not secret" {
   args="/opt/t/tool -p hunter2pw -a redispass1 -k apikey99x -P Pwd1234x --pw x7secret --pin 4821 --otp 482193"
   args="$args DB_PW=dbpw42x MYSQL_ROOT=root42pw pass:12345 env:MYSECRETVAR --set=pw=setpw1x 734190"
@@ -124,11 +151,12 @@ EOF
   args="$args /tmp/tok_ghp_abcdefghij/x serve --port 8080 --bind localhost:8080 me@host.example 10.0.0.1 v1.2.3"
   args="$args python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end 127.0.0.1:631"
   args="$args tok1234abcdefgh@host.example Hunter12 123.456:8080 1234.5678.9012.3456 -k https://h.example/x -k 9876"
+  args="$args P@ssw0rd -p /S3cret/"
   printf '500|1|%s|/opt/t/tool|%s\n' "$(me)" "$args" > "$BATS_TEST_TMPDIR/procs"
   run "$I" process 500
   [ "$status" -eq 0 ]
   hasnt hunter2pw redispass1 apikey99x Pwd1234x x7secret 4821 482193 dbpw42x root42pw pass:1 MYSECRETVAR setpw1x 734190 \
-    hunter9pw HUNTERABC qwertyuiop ghp_abc tok1234 Hunter12 123.456 1234.5678 9876
+    hunter9pw HUNTERABC qwertyuiop ghp_abc tok1234 Hunter12 123.456 1234.5678 9876 ssw0rd S3cret/
   for s in " -p [hidden: 9 characters]" " --pin [hidden: 4 characters]" " DB_PW=[hidden: 7 characters]" " MYSQL_ROOT=[hidden: 8 characters]" \
     " --set=pw=[hidden: 7 characters]" " https://h.example/reset/[hidden]" " /tmp/[hidden]/x" " serve --port 8080 --bind localhost:8080" \
     " me@host.example 10.0.0.1 v1.2.3 python3.12 LANG=en NAME=value 1234 /usr/local/lib/x.dylib -- end 127.0.0.1:631" \
@@ -164,6 +192,7 @@ EOF
   ln "$HOME/bin/run.sh" "$HOME/run-link.sh"
   run "$I" file "$HOME/bin/run.sh"; has "SHA-256: not given: the file has other names (hard links), and one may be private"
   has "Type: not given: the file has other names (hard links), and one may be private"
+  has "Signature: not given: the file has other names (hard links), and one may be private"; hasnt "Signature: signed"
 }
 @test "file: a file is read only through the handle that was checked, whatever is swapped in around it" {
   mkdir -p "$HOME/Secret/d" "$HOME/pub/d"; printf '#!/bin/sh\nTOPSECRET\n' > "$HOME/Secret/d/x"; chmod +x "$HOME/Secret/d/x"
@@ -347,6 +376,11 @@ exec /usr/bin/stat "$@"'
   has "Script file: ~/.x/app.jar; inspect it next"
   w com.example.w8 /usr/bin/ruby -I lib -r json tool.rb
   has "Script file: tool.rb (relative to its working folder); inspect it next"
+  w com.example.w10 /usr/bin/sudo -uroot /usr/bin/timeout -sKILL 5 /usr/bin/caffeinate -t5 /usr/bin/nice -n10 "$HOME/.x/agent"
+  has "Wrapper: sudo runs /usr/bin/timeout; its signature says nothing about that program"
+  has "Wrapper: nice runs ~/.x/agent; its signature says nothing about that program"
+  w com.example.w11 /usr/bin/nohup /usr/bin/nohup /usr/bin/nohup /usr/bin/nohup /usr/bin/nohup "$HOME/.x/agent"
+  has "Wrapper: nohup runs another program; its signature says nothing about that program"
   w com.example.w9 /usr/bin/python3 --weird job.py
   has "Script file: first file argument (may be an option's value): job.py (relative to its working folder); inspect it next"
 }

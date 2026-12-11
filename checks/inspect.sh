@@ -132,7 +132,7 @@ sub word { my $w = shift;  # clearly not a secret on its own
   return 1 if $w =~ /^[A-Za-z][A-Za-z._-]{0,23}\z/ || ($w =~ /^[a-z][a-z_-]*[0-9]{1,2}(?:\.[0-9]{1,2})?\z/ && length $w <= 24);
   if (my ($h) = $w =~ /^([A-Za-z0-9.-]+|\*):[0-9]{1,5}\z/) {
     return 1 if $h eq "*" || $h eq "localhost" || ($h =~ /\./ && $h =~ /[A-Za-z]/) || $h =~ /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}\z/ }
-  if (my ($u) = $w =~ /^([A-Za-z][A-Za-z0-9._-]{0,31})\@[A-Za-z0-9.-]+\z/) { return 1 unless tokenish($u, 12) }
+  if (my ($u, $h) = $w =~ /^([A-Za-z][A-Za-z0-9._-]{0,31})\@([A-Za-z0-9.-]+)\z/) { return 1 if ($h =~ /\./ || $h eq "localhost") && !tokenish($u, 12) }
   0 }
 sub value { my ($w, $sec) = @_;
   return "" if $w eq "";
@@ -172,7 +172,7 @@ for my $i (0 .. $#w) {
   if ($w eq "--") { push @out, $w; next }
   if (my ($d, $n, $v) = $w =~ /^(--?)([A-Za-z0-9][A-Za-z0-9_.-]*)=(.*)\z/s) { push @out, "$d$n=" . value($v, $n =~ $secret); next }
   if ($w =~ /^--([A-Za-z0-9][A-Za-z0-9_.-]*)\z/) { push @out, $w; $hide = 1 if $1 =~ $secret; next }
-  if ($credopt{$w}) { push @out, $w; $hide = "short"; next }
+  if ($credopt{$w}) { push @out, $w; $hide = $w eq "-p" ? 1 : "short"; next }  # after -p, even a path-shaped value
   if ($w =~ /^-[A-Za-z0-9]{1,3}\z/) { push @out, $w; next }
   if ($w =~ /^-[A-Za-z0-9]/) { push @out, substr($w, 0, 2) . hidden(substr($w, 2)); next }
   if ($w =~ /^[A-Za-z-]*(?:authorization|token|cookie|api-key|bearer|basic)[:=]?\z/i) { push @out, $w; $hide = 1; next }
@@ -201,14 +201,54 @@ my ($mode, $prog) = @ARGV; my $in = do { local $/; <STDIN> } // "";
 my @w = $mode eq "json" ? @{ JSON::PP->new->utf8->decode($in) } : split " ", $in;
 sub base { (my $n = shift // "") =~ s{.*/}{}; $n }
 my $none = qr/(?!)/;
-# wrapper => [options that take a value, options that take none]
+# interpreter => [its inline-code option in any spelling, an option with the code in the same word, options that take
+# a value, options known to take none, options naming the script]
+my $shell = [qr/^-[A-Za-z]*c[A-Za-z]*\z/, $none, qr/^(?:-[oO]|--rcfile|--init-file)\z/, qr/^-[A-Za-z]+\z|^--[a-z-]+\z/, $none];
+my %by = (osascript => [qr/^-e\z/, $none, qr/^-[lsi]\z/, $none, $none],
+  python => [qr/^-[A-Za-z]*c[A-Za-z]*\z/, $none, qr/^-[WXm]\z/, qr/^-[uBEsSOqvbiIPd]+\z/, $none],
+  perl => [qr/^-[A-Za-z]*[eE][A-Za-z]*\z/, $none, qr/^-[IMm]\z/, qr/^-[wWTtlnpasxc]+\z/, $none],
+  ruby => [qr/^-[A-Za-z]*e[A-Za-z]*\z/, $none, qr/^-[Ir]\z/, qr/^-[wWvdn]+\z/, $none],
+  node => [qr/^(?:-[A-Za-z]*[ep][A-Za-z]*|--eval|--print)\z/, qr/^--(?:eval|print)=/, qr/^(?:-r|--require|--import|--loader)\z/, qr/^--[a-z][a-z-]*\z/, $none],
+  php => [qr/^-r\z/, $none, qr/^-[cdz]\z/, qr/^-[aqHnes]\z/, qr/^-f\z/], lua => [qr/^-e\z/, $none, qr/^-l\z/, qr/^-[iEvW]\z/, $none],
+  expect => [qr/^-c\z/, $none, $none, qr/^-[dDinN]\z/, qr/^-f\z/], awk => [$none, $none, qr/^-[Fv]\z/, $none, qr/^-f\z/],
+  java => [$none, $none, qr/^-(?:cp|classpath|-class-path|p|-module-path)\z/, qr/^-[A-Za-z]/, qr/^-jar\z/],
+  pwsh => [qr/^-(?:c|Command)\z/i, $none, $none, qr/^-(?:NoProfile|NonInteractive|NoLogo)\z/i, qr/^-File\z/i],
+  Rscript => [qr/^-e\z/, $none, $none, qr/^--[a-z-]+\z/, $none], tclsh => [$none, $none, $none, $none, $none],
+  swift => [$none, $none, $none, $none, $none]);
+sub fam_of { my $n = shift;
+  return $shell if $n =~ /^(?:sh|bash|zsh|dash|ksh|csh|tcsh|fish)\z/;
+  return $by{$1} if $n =~ /^(python|perl|ruby)[0-9.]*\z/;
+  return $by{node} if $n =~ /^(?:node|nodejs|deno|bun)\z/;
+  return $by{awk} if $n =~ /^[gnm]?awk\z/;
+  return $by{$n} }
+my @out;
+# ps gives one line of words, so its inline code is found without relying on any wrapper being understood: from the
+# first word naming a shell or interpreter, the first later word that is its inline-code option, in any spelling,
+# ends what may be shown (awk: its program text). Everything after is one hidden block.
+my $rat = 0;
+if ($mode ne "json") {
+  for my $k (0 .. $#w) {
+    my $nm = base($k ? $w[$k] : $prog); my $f = fam_of($nm) or next;  # word 0: the program itself
+    my ($inl, $same, $val) = @$f;
+    for (my $j = $k + 1; $j < @w; $j++) {
+      my $o = $w[$j];
+      if ($o =~ $same) { $rat = $j; last }
+      if ($o =~ $inl) { $rat = $j + 1 if $j + 1 < @w; last }
+      next unless $nm =~ /awk\z/;
+      last if $o =~ /^-f/;
+      if ($o =~ $val) { $j++; next }
+      next if $o =~ /^-/;
+      $rat = $j; last }
+    last }
+}
+# wrapper => [options that take a value, options that take none]; a value may also be attached (-n10, -uroot)
 my %wrap = (env => [qr/^-[uPC]\z/, qr/^-[i0v]\z|^-\z/], nohup => [$none, $none],
   caffeinate => [qr/^-[tw]\z/, qr/^-[dimsu]+\z/], arch => [qr/^-(?:arch|e|d)\z/, qr/^-(?:x86_64|arm64e?|i386|c|32|64)\z/],
   nice => [qr/^-n\z/, qr/^-[0-9]+\z/], timeout => [qr/^-[sk]\z/, qr/^--(?:signal|kill-after)=|^--(?:preserve-status|foreground|verbose)\z|^-[fpv]\z/],
   sudo => [qr/^-[ugUCDhprtTR]\z/, qr/^-[AbEHKklnPSVv]+\z/], xargs => [qr/^-[EIJLnPRsS]\z/, qr/^-[0oprtx]+\z/]);
-my ($i, $name) = (1, base($prog));
+my ($i, $name, $stop) = (1, base($prog), 0);
 for my $depth (1 .. 4) {
-  if ($name eq "open") { print "wrapper\topen\t\n"; exit 0 }
+  if ($name eq "open") { $stop = 1; last }
   my $wr = $wrap{$name} or last;
   my ($val, $flag) = @$wr; my $unsure = 0;
   while ($i < @w) {
@@ -219,49 +259,40 @@ for my $depth (1 .. 4) {
     last unless $o =~ /^-/;
     if ($o =~ $val) { $i += 2; next }
     if ($o =~ $flag) { $i++; next }
+    if ($o =~ /^(-[A-Za-z])./ && $1 =~ $val) { $i++; next }
     $unsure = 1; last }
   $i++ if $name eq "timeout" && !$unsure;  # its duration
-  if ($unsure || $i >= @w) { print "wrapper\t$name\t\n"; exit 0 }
-  print "wrapper\t$name\t$w[$i]\n";
+  if ($unsure || $i >= @w) { $stop = 1; last }
+  push @out, "wrapper\t$name\t$w[$i]";
   $name = base($w[$i]); $i++ }
-# interpreter => [inline code options, options that take a value, options known to take none, options naming the script]
-my %fam;
-$fam{$_} = [qr/^-[A-Za-z]*c\z/, qr/^-[oO]\z/, qr/^-[A-Za-z]+\z/, $none] for qw(sh bash zsh dash ksh csh tcsh fish);
-my %by = (osascript => [qr/^-e\z/, qr/^-[lsi]\z/, $none, $none],
-  python => [qr/^-c\z/, qr/^-[WXm]\z/, qr/^-[uBEsSOqvbiIPd]+\z/, $none],
-  perl => [qr/^-[A-Za-z]*[eE]\z/, qr/^-[IMm]\z/, qr/^-[wWTtlnpasxc]+\z/, $none],
-  ruby => [qr/^-e\z/, qr/^-[Ir]\z/, qr/^-[wWvdn]+\z/, $none],
-  node => [qr/^(?:-e|-p|--eval|--print)\z/, qr/^(?:-r|--require|--import|--loader)\z/, qr/^--[a-z][a-z-]*\z/, $none],
-  php => [qr/^-r\z/, qr/^-[cdz]\z/, qr/^-[aqHnes]\z/, qr/^-f\z/], lua => [qr/^-e\z/, qr/^-l\z/, qr/^-[iEvW]\z/, $none],
-  expect => [qr/^-c\z/, $none, qr/^-[dDinN]\z/, qr/^-f\z/], awk => [$none, qr/^-[Fv]\z/, $none, qr/^-f\z/],
-  java => [$none, qr/^-(?:cp|classpath|-class-path|p|-module-path)\z/, qr/^-[A-Za-z]/, qr/^-jar\z/],
-  pwsh => [qr/^-(?:c|Command)\z/i, $none, qr/^-(?:NoProfile|NonInteractive|NoLogo)\z/i, qr/^-File\z/i],
-  Rscript => [qr/^-e\z/, $none, qr/^--[a-z-]+\z/, $none], tclsh => [$none, $none, $none, $none], swift => [$none, $none, $none, $none]);
-my $f = $name =~ /^(?:python|perl|ruby)/ ? $by{($name =~ /^(python|perl|ruby)/)[0]} : $name =~ /^(?:node|nodejs|deno|bun)\z/ ? $by{node}
-  : $name =~ /^[gnm]?awk\z/ ? $by{awk} : $fam{$name} // $by{$name};
-exit 0 unless $f;
-my ($inl, $val, $flag, $sopt) = @$f;
-my $awk = $name =~ /awk\z/; my $java = $name eq "java";
-print "interp\t$name\n";
-my ($n, $len, $at, $script, $how, $prev) = (0, 0, 0, undef, "given", "");
-$i++ if $name =~ /^(?:deno|bun)\z/ && ($w[$i] // "") =~ /^(?:run|x)\z/;  # deno run x.ts, bun run x.ts
-for (; $i < @w; $i++) {
-  my $o = $w[$i];
-  if ($o =~ $inl && $i + 1 < @w) {
-    $n++; $len += length $w[$i + 1];
-    if ($mode ne "json") { $at = $i + 1; last }
-    $i++; next }
-  if ($o =~ $sopt && $i + 1 < @w) { ($script, $how) = ($w[$i + 1], "given"); last }
-  if ($o =~ $val) { $i++; $prev = ""; next }
-  if ($o eq "--") { $prev = ""; next }
-  if ($o =~ /^-/) { $prev = $o =~ $flag ? "" : $o; next }
-  if ($awk) { $n++; $len += length $o; $at = $i if $mode ne "json"; last }
-  last if $java;  # a class name, not a file
-  ($script, $how) = ($o, $prev ? "unsure" : "given") unless $n;
-  last }
-print "inline\t$n\t", ($mode eq "json" ? $len : ""), "\n" if $n;
-print "inlineat\t$at\n" if $at;
-print "script\t$how\t$script\n" if defined $script && !$n;
+# Stopped at a wrapper it could not read through, or still a wrapper after four: it runs a program not named here.
+$stop = 1 if $wrap{$name} || $name eq "open";
+push @out, "wrapper\t$name\t" if $stop;
+my $f = $stop ? undef : fam_of($name);
+if ($f) {
+  my ($inl, $same, $val, $flag, $sopt) = @$f;
+  my $awk = $name =~ /awk\z/; my $java = $name eq "java";
+  push @out, "interp\t$name";
+  my ($n, $len, $script, $how, $prev) = (0, 0, undef, "given", "");
+  $i++ if $name =~ /^(?:deno|bun)\z/ && ($w[$i] // "") =~ /^(?:run|x)\z/;  # deno run x.ts, bun run x.ts
+  for (; $i < @w; $i++) {
+    last if $rat && $i >= $rat;  # inline code: never a script file
+    my $o = $w[$i];
+    if ($o =~ $same) { $n++; $len += length $o; next }
+    if ($o =~ $inl && $i + 1 < @w) { $n++; $len += length $w[$i + 1]; $i++; next }
+    if ($o =~ $sopt && $i + 1 < @w) { ($script, $how) = ($w[$i + 1], "given"); last }
+    if ($o =~ $val) { $i++; $prev = ""; next }
+    if ($o eq "--") { $prev = ""; next }
+    if ($o =~ /^-/) { $prev = $o =~ $flag ? "" : $o; next }
+    if ($awk) { $n++; $len += length $o; last }
+    last if $java;  # a class name, not a file
+    ($script, $how) = ($o, $prev ? "unsure" : "given") unless $n;
+    last }
+  push @out, "inline\t$n\t$len" if $n && $mode eq "json";
+  push @out, "script\t$how\t$script" if defined $script && !$n && !$rat;
+}
+push @out, "inline\t1\t", "inlineat\t$rat" if $rat;
+print "$_\n" for @out;
 '
 runs() {  # FACTS — prints what RUNS found, as facts; HIDE_RELATIVE set: the working folder is private
   local k a b
@@ -383,7 +414,8 @@ opened() {  # PATH — opens a regular file and sets OPENED to "DEV<TAB>INO<TAB>
   OPENED="$(fortkeep_timeout "$QUICK" /usr/bin/perl -e "$CONTENT" open "$1")"
   case "$OPENED" in err*|'') OPENED=""; return 1 ;; esac
 }
-content() {  # OPENED NAME — Type and SHA-256 lines for the file opened() checked; NAME is the name it was asked by
+content() {  # OPENED NAME — Type and SHA-256 lines for the file opened() checked; NAME is the name it was asked by.
+  # Status 3: the file has other names (hard links), so nothing more is read from it.
   local dev ino path k v out rc type=""
   IFS=$'\t' read -r dev ino path <<EOF
 $1
@@ -393,7 +425,8 @@ EOF
     case "$k" in
       type) type="$v" ;;
       changed) fact Type "not read: the file changed while it was being read"; return ;;
-      linked) v="not given: the file has other names (hard links), and one may be private"; fact Type "$v"; fact SHA-256 "$v"; return ;;
+      linked) v="not given: the file has other names (hard links), and one may be private"
+        fact Type "$v"; fact SHA-256 "$v"; return 3 ;;
       err) fact Type "$v"; return ;;
     esac
   done <<EOF
@@ -463,7 +496,10 @@ inspect_file() {
     fact Version "$(plist CFBundleShortVersionString "$info") ($(plist CFBundleVersion "$info"))"
     kb="$(fortkeep_timeout "$LIMIT" du -sk "$p" 2>/dev/null)" && fact Size "${kb%%[[:space:]]*} KB"
     stamps "$p"
-    signature "$p" deep
+    # The program has other names (hard links), one of which may be private: codesign would read it.
+    if [ -n "$prog" ] && [ "$(stat -f %l "$prog" 2>/dev/null || echo 1)" -gt 1 ]; then
+      fact Signature "not given: the program has other names (hard links), and one may be private"
+    else signature "$p" deep; fi
     origin "$p"
     if [ -n "$prog" ] && [ -f "$prog" ]; then
       fact Program "Contents/MacOS/$exe"
@@ -476,7 +512,10 @@ inspect_file() {
   fact Kind file
   fact Size "$(stat -f %z "$p" 2>/dev/null) bytes"
   stamps "$p"
-  if [ -n "$main" ]; then content "$main" "$p"; signature "${main##*	}"
+  if [ -n "$main" ]; then
+    content "$main" "$p"
+    if [ $? -eq 3 ]; then fact Signature "not given: the file has other names (hard links), and one may be private"
+    else signature "${main##*	}"; fi
   else fact Type "couldn't open it"; fi
   origin "$p"
 }

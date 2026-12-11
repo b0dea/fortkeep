@@ -34,8 +34,8 @@ Each command prints facts, one per line, never a file's contents. Run each form 
 
 Exit 1: it couldn't answer; its message says why. Exit 3: the path is private: say only "a private folder was
 excluded" and drop that lead. Values in command lines and arguments are hidden unless they are clearly not secret:
-`[hidden: N characters]` stays hidden, so never guess or ask what it was. A plain word that is shown can still be a
-password: never copy a command line into a summary or the facts block. A path with letters beyond ASCII can't be
+`[hidden: N characters]` stays hidden, so never guess or ask what it was. A plain word that is shown, or a word with a dot
+before a port, can still be a password: never copy a command line into a summary or the facts block. A path with letters beyond ASCII can't be
 passed from here: the person types `fortkeep inspect file "<path>"` in the Terminal app and pastes the output.
 
 A process's program, and its signature, are given only when the program file is confirmed: for the person's own
@@ -63,8 +63,9 @@ next step needs something the tool can't show; say which.
 Usually fine, so don't cry wolf:
 - Signed by `Software Signing` or `macOS Software Signing` with no Team ID: Apple's own software. `Developer ID
   Application: <maker> (<Team ID>)` that matches the app's maker; `Apple Mac OS Application Signing`: the App Store.
-  Not when there is an Interpreter line (a shell, osascript, python, node and the like): then the signature only says
-  the interpreter is genuine. What it runs is its inline code, which stays hidden, or its Script file: inspect that.
+  Not when there is an Interpreter or a Wrapper line (a shell, osascript, python, node; env, nohup, sudo and the
+  like): then the signature only says that program is genuine, not what it runs. What runs is the wrapped program, the
+  inline code (which stays hidden) or the Script file: inspect that.
 - Developer tools (node, python, databases, Docker or OrbStack, editor helpers) listening on this Mac only.
 - Something created the same minute as an app the person knows, or whose "Belongs to app" names it.
 - An ad hoc signature on a tool the person built, or installed with Homebrew, cargo, go or npm.
