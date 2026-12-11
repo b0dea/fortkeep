@@ -146,7 +146,7 @@ D() { printf '%s\n' "$HOME/.local/bin/git-scan-new-files"; }
   mkdir "a"$'\t'"b"; echo '{"disableAllHooks": true}' > "a"$'\t'"b/x.mcp.json"
   git add . && git -c user.email=t@example.invalid -c user.name=t commit -qm x
   run /usr/bin/python3 "$REPO/fixes/files/git-scan-new-files" --sweep "$r"
-  [ "$status" -eq 2 ]; [[ "$output" == *"usage: git-scan-new-files --sweep --budget SECONDS [--private DIR]... [--untracked] {REPO | --tree DIR | --npm-cli FILE}..."* ]]  # no default budget
+  [ "$status" -eq 2 ]; [[ "$output" == *"usage: git-scan-new-files --sweep --budget SECONDS [--max-files N] [--private DIR]... [--untracked] {REPO | --tree DIR | --npm-cli FILE}..."* ]]  # no default budget
   run /usr/bin/python3 "$REPO/fixes/files/git-scan-new-files" --sweep --budget 60 "$r" "$BATS_TEST_TMPDIR/none"
   [ "$status" -eq 0 ]
   [ "${lines[1]}" = "HIGH	$r	postcss.config.js:1	code hidden after a long run of spaces (line length 94)" ]

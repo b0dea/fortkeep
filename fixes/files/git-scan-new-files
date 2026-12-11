@@ -1086,10 +1086,12 @@ def untracked(repo, tracked, t0, budget, allowed):
     return out
 
 def sweep(argv):
-    """--sweep --budget SECONDS [--private DIR]... [--untracked] TARGET...: every tracked file of each repo TARGET, read
-    from the working tree (with --untracked, its untracked and ignored files too), plus its installed git hooks and commit
+    """--sweep --budget SECONDS [--max-files N] [--private DIR]... [--untracked] TARGET...: every tracked file of each repo TARGET, read
+    from the working tree, and its untracked and ignored config, hook and agent files (with --untracked, all of its
+    untracked and ignored files), plus its installed git hooks and commit
     history; a TARGET of --tree DIR is every text file under DIR (payload markers only, for editor extensions), and
-    --npm-cli FILE is npm's lib/cli.js. For at most SECONDS, except the files in or under a private DIR (pass each by its
+    --npm-cli FILE is npm's lib/cli.js. A repo of more than N files (5000 unless given) has only its config, hook and
+    agent files read. For at most SECONDS, except the files in or under a private DIR (pass each by its
     literal and physical spelling; letter case doesn't count, as on APFS).
     Prints SEVERITY<TAB>TARGET<TAB>PATH<TAB>WHAT per HIGH or WARN finding (UNREAD when a target can't be listed,
     ERROR when a repo's hooks or history can't be read, INFO for a repo only partly scanned), PRIVATE<TAB>COUNT when private files were left out, then DONE<TAB>SWEPT<TAB>TOTAL.
@@ -1101,6 +1103,13 @@ def sweep(argv):
     except (IndexError, ValueError):
         budget = None
     argv = argv[2:]
+    maxfiles = SWEEP_MAXFILES
+    if budget is not None and argv[:1] == ['--max-files']:
+        try:
+            maxfiles = int(argv[1])
+        except (IndexError, ValueError):
+            budget = None
+        argv = argv[2:]
     private = []
     while budget is not None and argv and argv[0] == '--private':
         if len(argv) < 2 or not argv[1].startswith('/'):
@@ -1120,7 +1129,7 @@ def sweep(argv):
         else:
             targets.append(('repo', argv[0])); argv = argv[1:]
     if budget is None:
-        sys.stderr.write('usage: git-scan-new-files --sweep --budget SECONDS [--private DIR]... [--untracked] {REPO | --tree DIR | --npm-cli FILE}...\n')
+        sys.stderr.write('usage: git-scan-new-files --sweep --budget SECONDS [--max-files N] [--private DIR]... [--untracked] {REPO | --tree DIR | --npm-cli FILE}...\n')
         return 2
     def is_private(path):
         path = fold(path)
@@ -1187,15 +1196,17 @@ def sweep(argv):
         except Exception:
             out('UNREAD', repo, '', 'could not list its tracked files')
             continue
-        if others:
-            more = untracked(repo, files, t0, budget, readable)
-            if more is None:
-                break
-            files += more
+        more = untracked(repo, files, t0, budget, readable)
+        if more is None:
+            break
+        # Without --untracked, only the untracked files that run when the repo is opened or installed (an editor task,
+        # an agent config, a hook, a config file a loader hides in): the rest is build output and data, which the
+        # rules for code misread.
+        files += more if others else config_files(more, len(more))
         kept = [f for f in files if not is_private(os.path.join(repo, f))]
         left_out += len(files) - len(kept); files = kept
-        if len(files) > SWEEP_MAXFILES:
-            files = config_files(files, SWEEP_MAXFILES)
+        if len(files) > maxfiles:
+            files = config_files(files, maxfiles)
             findings.append(('INFO', '(scan)', 'large repo, only config/hook/agent files were scanned'))
         # A folder in the working tree swapped for a symlink would lead the read elsewhere: each file's physical path
         # must stay inside the repo's, and outside every private folder. A tracked symlink in the repo stays, so scan
