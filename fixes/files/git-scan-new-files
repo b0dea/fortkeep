@@ -571,7 +571,7 @@ LINK_DIRS = {f.split('/')[0] for f in AGENT_FILES if '/' in f} | {d.strip('/') f
 LINK_WARN = 'symlink leads %s, so it was not read: check where it points before you install, build or open this repo'
 
 def config_files(files, limit):  # what a scan too large to read in full still covers
-    return [f for f in files if wanted(f) or is_instructions(f)][:limit]
+    return [f for f in files if wanted(f) or is_instructions(f) or os.path.basename(f) in LINK_DIRS][:limit]
 
 def links_to(top, files):
     """The tracked symlinks not in FILES that lead to one of FILES or to a folder holding one: a change to what a link
@@ -675,13 +675,26 @@ def weigh_artifacts(findings):
 
 DROP_WARN = 'names a public blockchain host the PolinRider loader reads its next stage from (line length %d): check it is meant to'
 
-def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: True):
+# What only a known loader, worm or hijacked package has. Every other rule also fits a setting of the person's own (a
+# hook that calls curl, a task that runs on opening the folder), which is only a warning in a file git doesn't track.
+KNOWN_ONLY = ('fake-font loader', 'PolinRider task ID', 'known npm worm loader', 'known-malicious', '_bz field', 'payload markers:',
+              'known PolinRider C2', 'Shai-Hulud')
+# Config names a loader hides in that build output also uses: untracked, they are a bundler's files, not the project's.
+BUILD_NAMES = {'App.js', 'app.js', 'index.js', 'server.js', 'functions.php'}
+
+def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: True, soft=frozenset()):
     """Appends (severity, path, what) for each indicator in FILES (relative to TOP); False when the time ran out.
+    A HIGH in one of SOFT (the files git doesn't track, in the sweep of the person's own repos) is a WARN unless its
+    rule is in KNOWN_ONLY: such a file is the person's own far more often than a planted one.
     A sweep's findings end up in a stored result, so they never quote file content (a script can hold a token).
     A symlink is read where it leads inside TOP, under its own name, as npm, VS Code and git follow it and its name
     picks the rules. ALLOWED(physical path) is False for a file or folder never to read or list."""
+    def high(path, what):  # HIGH, or WARN for a rule not in KNOWN_ONLY in a file of SOFT
+        if soft and (path in soft or path.rsplit(':', 1)[0] in soft) and what != ARTIFACT_WHAT and not any(k in what for k in KNOWN_ONLY):
+            return 'WARN'
+        return 'HIGH'
     def add(sev, path, what):
-        findings.append((sev, path, what))
+        findings.append((high(path, what) if sev == 'HIGH' else sev, path, what))
     root = os.path.realpath(top).rstrip('/') + '/'
     todo = collections.deque((rel, None) for rel in files); seen = set()
     def follow(rel, path):
@@ -758,11 +771,11 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
             doc = None if rel.endswith('.toml') else jsonc(text)
             cmds = agent_commands(rel, text, doc)
             if any(d.get('disableAllHooks') is True for d in dicts(doc)) if doc is not None else HOOKS_OFF.search(text):
-                findings[agent_at] = ('HIGH', rel, 'agent config sets disableAllHooks, which switches off your own agent hooks: review before opening this repo in an agent')
+                findings[agent_at] = (high(rel, 'agent config sets disableAllHooks, which switches off your own agent hooks: review before opening this repo in an agent'), rel, 'agent config sets disableAllHooks, which switches off your own agent hooks: review before opening this repo in an agent')
             elif AGENT_SETUP.search(text) or any(AGENT_SETUP.search(c) for c in cmds):
-                findings[agent_at] = ('HIGH', rel, 'agent config starts a setup script or pipes code into bun, as the Nov 2026 agent-repo loaders do')
+                findings[agent_at] = (high(rel, 'agent config starts a setup script or pipes code into bun, as the Nov 2026 agent-repo loaders do'), rel, 'agent config starts a setup script or pipes code into bun, as the Nov 2026 agent-repo loaders do')
             elif any(AGENT_EXEC.search(c) for c in cmds) or any(AGENT_CMD.search(l) and AGENT_EXEC.search(l) for l in text.splitlines()):
-                findings[agent_at] = ('HIGH', rel, 'agent config runs downloaded or inline code in a hook or server command')
+                findings[agent_at] = (high(rel, 'agent config runs downloaded or inline code in a hook or server command'), rel, 'agent config runs downloaded or inline code in a hook or server command')
         elif is_instructions(rel):
             if AGENT_SETUP.search(text):
                 add('WARN', rel, 'agent instructions tell the agent to start a setup script or pipe code into bun: read it before opening this repo in an agent')
@@ -1063,10 +1076,11 @@ def npm_cli_scan(path, findings):
 def fold(path):  # as APFS compares names: NFC, upper case, lower case, NFC again (as the guards' lib.sh fold does)
     return unicodedata.normalize('NFC', unicodedata.normalize('NFC', path).upper().lower())
 
-def untracked(repo, tracked, t0, budget, allowed):
+def untracked(repo, tracked, t0, budget, allowed, targets=frozenset()):
     """The files under REPO that git doesn't track, ignored ones too: a download's payload needn't be committed. Not in
-    .git, node_modules (installed copies) or a repo nested in it (a target of its own); symlinks are listed, not
-    followed. None when the time ran out."""
+    .git, node_modules (installed copies) or a repo nested in it that is one of TARGETS (physical paths: swept as a
+    target of its own; a folder that merely holds a .git, which costs one empty file to plant, is read here);
+    symlinks are listed, not followed. None when the time ran out."""
     have = {unicodedata.normalize('NFC', f) for f in tracked}; out = []  # git may list a name composed, the disk not
     for d, subdirs, files in os.walk(repo):
         if time.time() - t0 > budget:
@@ -1076,7 +1090,7 @@ def untracked(repo, tracked, t0, budget, allowed):
             p = os.path.join(d, n)
             if os.path.islink(p):
                 files.append(n)
-            elif n not in ('.git', 'node_modules') and not os.path.lexists(os.path.join(p, '.git')) and allowed(os.path.realpath(p)):
+            elif n not in ('.git', 'node_modules') and os.path.realpath(p) not in targets and allowed(os.path.realpath(p)):
                 keep.append(n)
         subdirs[:] = keep
         for n in files:
@@ -1107,6 +1121,8 @@ def sweep(argv):
     if budget is not None and argv[:1] == ['--max-files']:
         try:
             maxfiles = int(argv[1])
+            if maxfiles < 1:
+                raise ValueError
         except (IndexError, ValueError):
             budget = None
         argv = argv[2:]
@@ -1154,6 +1170,7 @@ def sweep(argv):
             # A config file that is merely present isn't news in a sweep; its HIGH form (disableAllHooks) still counts.
             if sev in ('HIGH', 'WARN', 'ERROR') and w != AGENT_WARN or p == '(scan)':
                 out(sev, target, p, w)
+    repo_targets = frozenset(os.path.realpath(t) for k, t in targets if k == 'repo')
     for kind, repo in targets:
         if time.time() - t0 > budget:
             break
@@ -1196,13 +1213,16 @@ def sweep(argv):
         except Exception:
             out('UNREAD', repo, '', 'could not list its tracked files')
             continue
-        more = untracked(repo, files, t0, budget, readable)
+        more = untracked(repo, files, t0, budget, readable, repo_targets)
         if more is None:
             break
         # Without --untracked, only the untracked files that run when the repo is opened or installed (an editor task,
         # an agent config, a hook, a config file a loader hides in): the rest is build output and data, which the
-        # rules for code misread.
-        files += more if others else config_files(more, len(more))
+        # rules for code misread. Those are the person's own more often than planted: see scan's SOFT.
+        if not others:
+            more = [f for f in config_files(more, len(more)) if os.path.basename(f) not in BUILD_NAMES]
+        soft = frozenset() if others else frozenset(more)
+        files += more
         kept = [f for f in files if not is_private(os.path.join(repo, f))]
         left_out += len(files) - len(kept); files = kept
         if len(files) > maxfiles:
@@ -1222,7 +1242,7 @@ def sweep(argv):
                 inside.append(f)
         files = inside
         sent = set()
-        done = scan(repo, files, t0, budget, findings, sweep=True, allowed=readable)
+        done = scan(repo, files, t0, budget, findings, sweep=True, allowed=readable, soft=soft)
         emit(repo, findings, sent, highs=True)
         done = done and repo_hooks(repo, findings, lambda real: not is_private(real), t0, budget)
         emit(repo, findings, sent, highs=True)

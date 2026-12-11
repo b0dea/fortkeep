@@ -5,11 +5,13 @@ What changed in each release, for someone deciding whether to update. Each
 
 ## 0.1.9
 
-- **The repo sweep finds repos nested inside another.** It looked four folders deep, so submodules, vendored clones
-  and the checkouts of a test harness were never swept. It now looks eleven deep, and so does `fortkeep scan`.
-- **The repo sweep reads ignored files that run when a repo is opened.** An editor task, an agent config, a hook or a
-  config file that git doesn't track (`.vscode` and `.claude` are often ignored) was never read, so one planted
-  on this Mac went unseen. Build output and other ignored files are still left out.
+- **The weekly repo sweep finds repos nested inside another.** It looked four folders deep, so submodules, vendored
+  clones and the checkouts of a test harness were never swept. The weekly check, `fortkeep check` typed in the
+  Terminal app and `fortkeep scan` now look eleven deep; a check your agent runs keeps the old depth, to stay quick.
+- **The repo sweep reads ignored files that run when a repo is opened.** An editor task, an agent config or a hook
+  that git doesn't track (`.vscode` and `.claude` are often ignored) was never read. A known loader or worm marker
+  in one fails the check; anything else is listed as a lower-confidence finding, since such a file is usually your
+  own. Build output and other ignored files are still left out.
 - **The weekly sweep reads larger repos in full.** A repo over 5000 files had only its config, hook and agent files
   read. The weekly job, and a check typed in the Terminal app, now read repos of up to 20000 files in full.
 - **A commit dated before it was authored is a warning, not an alarm.** Long-lived projects carry a few such

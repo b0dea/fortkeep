@@ -43,6 +43,7 @@ finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it f
   printf '%s\n' "$out"
   exit 0
 }
+depth=5; [ -z "${FORTKEEP_WEEKLY_RUN:-}${FORTKEEP_LONG_RUN:-}" ] || depth=12
 skipped=""; looked=""; repos=(); blocked=""
 # Desktop and Downloads too: cloned or unzipped repos often land there.
 for d in dev Developer code src Projects work git repos workspace Development source Documents/GitHub Desktop Downloads; do
@@ -55,14 +56,16 @@ for d in dev Developer code src Projects work git repos workspace Development so
   while IFS= read -r p; do case "$p" in "$d"/*) [ ! -e "$p" ] || skipped=" (a private folder was excluded)" ;; esac; done <<EOF
 $(fortkeep_private_list)
 EOF
-  # A repo is a folder with .git in it (a folder, or a file for worktrees and submodules), up to 11 levels down:
-  # repos nested in another (submodules, vendored clones, a harness's checkouts) are targets of their own.
+  # A repo is a folder with .git in it (a folder, or a file for worktrees and submodules). The runs with three times
+  # the time (the weekly job, a check typed at a keyboard) look up to 11 levels down, so repos nested in another
+  # (submodules, vendored clones, a harness's checkouts) are targets of their own; a normal run, which an agent
+  # waits for, looks 4 down.
   # Hidden folders (caches, .claude, .worktrees) and node_modules hold copies, not repos of yours.
   # NUL-separated, as a folder name can hold a newline; a repo folder that can't be opened is reported, not skipped.
   while IFS= read -r -d '' g; do
     if r="$(cd "${g%/.git}" 2>/dev/null && pwd -P && echo .)"; then r="${r%.}"; repos+=("${r%$'\n'}")
     else blocked="$blocked $(fortkeep_tilde "${g%/.git}")"; fi
-  done < <(fortkeep_walk "$d" -maxdepth 12 \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune -o -name .git -prune -print0)
+  done < <(fortkeep_walk "$d" -maxdepth "$depth" \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune -o -name .git -prune -print0)
 done
 blk=""; [ -z "$blocked" ] || blk=" macOS privacy settings blocked reading:$blocked."
 none() {  # the result when there is no repo to sweep
