@@ -54,7 +54,7 @@ shasum -a 256 install.sh
 bash install.sh
 ```
 
-The SHA-256 of `install.sh` for the current release: `c37cb0a0c4cb404b42e2749c8b86521ef205901a6ad58b053fdd8379e39d533d`
+The SHA-256 of `install.sh` for the current release: `3ba8a433955fc7ee8027743f10a6dc16d1576e2356b38bb17da752ff51e776dc`
 
 Both put fortkeep in `~/.local/share/fortkeep`: a git checkout of one signed release. The installer refuses any
 release but the one it pins, by tag and commit, checked before anything from it runs, and refuses a tag that isn't
