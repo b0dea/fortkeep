@@ -3,6 +3,12 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **A commit dated before it was authored is a warning, not an alarm.** Long-lived projects carry a few such
+  commits from clocks that were set wrong, so the repo sweep reported an urgent "forged dates" finding on a clean
+  clone of one. It now lists them as a lower-confidence finding.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed

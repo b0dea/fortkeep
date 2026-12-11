@@ -902,8 +902,9 @@ BIDI = re.compile('[‎‏‪-‮⁦-⁩]')
 FALSE_OR_TRUE = {'', '0', '1', 'false', 'true', 'no', 'yes', 'off', 'on'}
 
 def repo_history(repo, findings):
-    """Commits whose author name hides text-direction characters, or whose committer date is more than an hour before
-    the author date: both forge what a log shows. False when the time ran out."""
+    """Commits whose author name hides text-direction characters forge what a log shows. One whose committer date is
+    more than an hour before its author date may be forged too, but a clock set wrong does the same and long-lived
+    projects carry a few, so alone it is a warning. False when the time ran out."""
     try:
         out = sweep_git(repo, 'log', '--all', '--no-show-signature', '--max-count=50000', '--no-color', '--format=%an%x1f%cn%x1f%at%x1f%ct')
     except OutOfTime:
@@ -924,7 +925,7 @@ def repo_history(repo, findings):
     if bidi:
         findings.append(('HIGH', '(history)', '%d commit(s) with an author or committer name that hides text-direction characters' % bidi))
     if ante:
-        findings.append(('HIGH', '(history)', '%d commit(s) committed more than an hour before they were authored (forged dates)' % ante))
+        findings.append(('WARN', '(history)', '%d commit(s) committed more than an hour before they were authored: a forged date, or a clock that was wrong' % ante))
     return True
 
 def repo_hooks(repo, findings, allowed, t0, budget):
