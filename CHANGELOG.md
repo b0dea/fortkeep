@@ -6,9 +6,9 @@ What changed in each release, for someone deciding whether to update. Each
 ## 0.1.9
 
 - **The weekly check can send its review on, by mail or chat.** Put a program of your own at
-  `~/.config/fortkeep/notify`: each week that something fails or can't be checked and isn't accepted, it gets the
-  list as text, new ones first. Accept a control you mean to keep (`fortkeep accept ID "reason"`) and it stops
-  coming. See `docs/notify.md`.
+  `~/.config/fortkeep/notify`: each week that something fails and isn't accepted, it gets the list as text, new
+  ones first. Accept a control you mean to keep (`fortkeep accept ID "reason"`) and it stops coming. See
+  `docs/notify.md`. BL-AI-03 now asks that agents be denied edits to that program, as for the PATH file.
 
 ## 0.1.8
 
