@@ -66,8 +66,11 @@ you fix it.
 
 A third kind of line, `ask` and a path or glob, lets an agent change a protected file with your approval. When
 Claude Code's Write, Edit, MultiEdit or NotebookEdit tool changes such a file, and being protected is the only thing
-wrong with the edit, Claude Code shows you the edit and waits for your yes or no instead of refusing it. Shell
-commands that write the file, Codex, and a call that also touches another protected file are still refused. An
+wrong with the edit, Claude Code shows you the edit and waits for your yes or no instead of refusing it. That
+happens in Claude Code's default permission mode only: in a mode that skips prompts (accept edits, auto, bypass)
+the question might never reach you, so the edit stays refused, and you either switch mode (shift+tab) or use
+`fortkeep change`. Shell commands that write the file, Codex, and a call that also touches another protected file
+are still refused. An
 `ask` line doesn't protect a file by itself, and it can't name the guard, its lists, the managed settings,
 `~/.config/fortkeep`, a shell startup file, `~/.ssh` or LaunchAgents: a list that tries is refused. It is meant
 for agent settings such as `~/.claude/settings.json`. If your managed settings deny edits to those files, change
@@ -107,6 +110,9 @@ If the command is something you meant to do, run it yourself in the Terminal app
   agents and plugin folders aren't protected, so agents can edit them when you ask. Neither are memory in a second
   account's folder, other agents' user config such as Gemini's or Windsurf's, `~/.ssh/config.d`, start-up files
   your shell doesn't source with a plain `source` line, or Safe Chain's project config (`.aikido`, `.safe-chain.json`).
+- A command run in a terminal window is outside the guard. `open` of a `.command` file, `open -a` a terminal app
+  with a file, and AppleScript's `do script` are refused; the same thing done from inside Python or Node code, or by
+  typing keys through System Events, isn't seen.
 - `at`, a login hook, JavaScript login items, `sfltool`, zsh autoload folders, `exec -c`, `pax -r` into your home
   folder and `docker compose run -v` with your home folder aren't refused. `~/.local/bin` is trusted on your PATH;
   writing a package-manager stand-in into it is refused.

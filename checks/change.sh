@@ -31,16 +31,20 @@ lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # PATH spelled from HOME when it is under it, so ~ and the folder rules below see it.
 homed() { case "$1" in "$H"|"$H"/*) printf '%s\n' "$HOME${1#"$H"}" ;; *) printf '%s\n' "$1" ;; esac; }
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
-# What the files hold is shown, never obeyed: control characters (but tab) are removed, C1 ones too, and the
-# characters that turn text around or hide it are shown by their code, so no line can hide or rewrite another.
+# Characters that show as nothing, or turn text around: soft hyphen, the Arabic letter mark, zero-width and direction
+# marks (U+200B-200F, 202A-202E, 2060-2069), variation selectors, the byte-order mark, and all of the tags block.
+HIDDEN='\xc2\xad|\xd8\x9c|\xe2\x80[\x8b-\x8f\xaa-\xae]|\xe2\x81[\xa0-\xa9]|\xef\xb8[\x80-\x8f]|\xef\xbb\xbf|\xf3\xa0[\x80-\xbf][\x80-\xbf]'
+export HIDDEN
+# What the files hold is shown, never obeyed: control characters (but tab) are removed, then the C1 ones (again while
+# removing one joins the bytes of another), and the hidden characters are shown by their code, so no line can hide
+# or rewrite another.
 show() {
-  /usr/bin/perl -pe 's/[\x00-\x08\x0b-\x1f\x7f]|\xc2[\x80-\x9f]//g;
-    s/(\xe2\x80[\x8b-\x8f\xaa-\xae]|\xe2\x81[\xa6-\xa9]|\xef\xbb\xbf)/my $c = $1; utf8::decode($c); sprintf("<U+%04X>", ord $c)/ge;
+  /usr/bin/perl -pe 's/[\x00-\x08\x0b-\x1f\x7f]//g; 1 while s/\xc2[\x80-\x9f]//g;
+    s/($ENV{HIDDEN})/my $c = $1; utf8::decode($c); sprintf("<U+%04X>", ord $c)/ge;
     s/^/  /'
 }
-hidden() { /usr/bin/perl -0777 -ne 'my $n = () = /\xe2\x80[\x8b-\x8f\xaa-\xae]|\xe2\x81[\xa6-\xa9]|\xef\xbb\xbf/g; print $n' "$1"; }
+hidden() { /usr/bin/perl -0777 -ne 'my $n = () = /$ENV{HIDDEN}/g; print $n' "$1"; }
 binary() { /usr/bin/perl -0777 -ne 'exit(/\0/ ? 0 : 1)' "$1"; }
-sha() { /usr/bin/shasum -a 256 < "$1" | cut -d' ' -f1; }
 is_json() { case "$(lower "$1")" in *.json) return 0 ;; esac; return 1; }
 # Changing an agent control file (GD-AI-01) or one in an agent's config folder makes the baseline check fail until
 # you accept it again.
@@ -112,19 +116,15 @@ if is_json "${T##*/}" || is_json "$name"; then
   jq -e -s 'length == 1' "$N" >/dev/null 2>&1 || refuse "$(fortkeep_tilde "$P") is not valid JSON: nothing changed." 1
 fi
 if cmp -s "$O" "$N" && [ -e "$C" ]; then echo "$shown already holds exactly this: nothing to change."; exit 0; fi
+# A version with a NUL byte in it can't be shown as text, and you would be saying yes to something you never saw.
+if binary "$O" || binary "$N"; then refuse "One of the two versions is not text, so the difference can't be shown: nothing changed."; fi
 
 if [ -e "$C" ]; then echo "File: $shown, owned by $owner, mode $mode"
 else echo "File: $shown, new: it will be made, owned by you, mode $mode"; fi
-if binary "$O" || binary "$N"; then
-  echo "One of the files is not text, so no difference can be shown."
-  [ ! -e "$C" ] || echo "  now:      $(stat -f %z "$O") bytes, SHA-256 $(sha "$O")"
-  echo "  proposed: $(stat -f %z "$N") bytes, SHA-256 $(sha "$N")"
-else
-  d="$(/usr/bin/diff -u --label "$shown (now)" --label "$shown (proposed)" "$O" "$N")"
-  [ $? -le 1 ] || refuse "Could not compare the two versions: nothing changed." 1
-  printf '%s\n' "$d" | show
-  printf '%s\n' "$d" | awk 'NR > 2 && /^\+/ { a++ } NR > 2 && /^-/ { r++ } END { printf "%d line(s) added, %d removed.\n", a, r }'
-fi
+d="$(/usr/bin/diff -u --label "$shown (now)" --label "$shown (proposed)" "$O" "$N")"
+[ $? -le 1 ] || refuse "Could not compare the two versions: nothing changed." 1
+printf '%s\n' "$d" | show
+printf '%s\n' "$d" | awk 'NR > 2 && /^\+/ { a++ } NR > 2 && /^-/ { r++ } END { printf "%d line(s) added, %d removed.\n", a, r }'
 n="$(hidden "$N")"
 [ "$n" -eq 0 ] || echo "WARNING: the new version holds $n invisible character(s) that can hide what a line does (shown above as <U+...>). Look at those lines closely."
 
@@ -156,10 +156,13 @@ fi
 why=""
 if [ -e "$C" ] && [ ! -O "$C" ]; then why="it belongs to $owner"; elif [ ! -w "$D" ]; then why="you can't write in its folder"; fi
 if [ -n "$why" ]; then
-  { cp "$N" "$B/$k/proposed" && chmod 600 "$B/$k/proposed"; } || refuse "Could not keep a copy of the new version: nothing changed." 1
+  # Kept in fortkeep's config folder, where the agent guards refuse writes: the copy you checked can't be swapped
+  # before you install it.
+  K="$HOME/.config/fortkeep/change/$k"
+  { mkdir -p "$K" && cp "$N" "$K/proposed" && chmod 600 "$K/proposed"; } || refuse "Could not keep a copy of the new version: nothing changed." 1
   echo "You can't change $shown yourself: $why. Nothing changed."
   echo "To make this change, type this in the Terminal app. It asks for your password:"
-  echo "  sudo install -o $owner -g $group -m $mode $(quote "$B/$k/proposed") $(quote "$C")"
+  echo "  sudo install -o $owner -g $group -m $mode $(quote "$K/proposed") $(quote "$C")"
   [ -z "$old" ] || echo "The old version is kept in $(fortkeep_tilde "$old")."
   baseline_note
   exit 3

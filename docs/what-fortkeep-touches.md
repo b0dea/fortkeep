@@ -84,7 +84,8 @@ release it installed under `~/.config/fortkeep/`. A review (`checks/run.sh`) wri
 | `~/.local/state/fortkeep/backups/` | a copy of each file a fix changed, so it can be undone |
 
 `fortkeep change` writes only the file you name, after you type apply, and first keeps its old version in
-`~/.local/state/fortkeep/backups/change/`.
+`~/.local/state/fortkeep/backups/change/`. For a file only an administrator can change, it keeps the version you
+checked in `~/.config/fortkeep/change/` and prints the `sudo` command for you to type.
 
 The PDF of the posture summary or report is printed by Google Chrome, when it is in `/Applications` or
 `~/Applications`: the one browser fortkeep has seen print this way. It starts headless (no window), for at most a

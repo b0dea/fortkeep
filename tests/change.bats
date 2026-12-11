@@ -59,7 +59,8 @@ change() {
 
 @test "the difference shown hides control characters, and what is applied is what was shown even if the file is swapped" {
   printf 'a\n' > "$HOME/.zshrc"
-  printf 'a\nb\033[2K\033]0;x\007c\xe2\x80\xaed\n' > "$NEW"; cp "$NEW" "$BATS_TEST_TMPDIR/shown"
+  # Escape sequences, a direction mark, a C1 control that only forms once the byte inside it is removed, and a tag character.
+  printf 'a\nb\033[2K\033]0;x\007c\xe2\x80\xaed\xc2\001\x9be\xf3\xa0\x81\x81f\n' > "$NEW"; cp "$NEW" "$BATS_TEST_TMPDIR/shown"
   # The swap waits until change.sh's private copy holds what it will show, then lands before apply is typed.
   cat > "$BATS_TEST_TMPDIR/feed" <<EOF
 for i in \$(seq 300); do for f in "$TMPDIR"/fortkeep-change.*/proposed; do cmp -s "\$f" "$BATS_TEST_TMPDIR/shown" && break 2; done; sleep 0.05; done
@@ -68,19 +69,23 @@ echo apply
 EOF
   change "$HOME/.zshrc" "$NEW" "bash '$BATS_TEST_TMPDIR/feed'"
   [ "$status" -eq 0 ]
-  [[ "$output" != *$'\033'* ]]; [[ "$output" != *$'\007'* ]]
-  [[ "$output" == *"+b[2K]0;xc<U+202E>d"* ]]; [[ "$output" == *"WARNING"*"1 invisible character"* ]]
+  [[ "$output" != *$'\033'* ]]; [[ "$output" != *$'\007'* ]]; [[ "$output" != *$'\xc2\x9b'* ]]
+  [[ "$output" == *"+b[2K]0;xc<U+202E>de<U+E0041>f"* ]]; [[ "$output" == *"WARNING"*"2 invisible character"* ]]
   [[ "$output" != *"swapped in"* ]]
   cmp "$BATS_TEST_TMPDIR/shown" "$HOME/.zshrc"
   [ -z "$(ls "$TMPDIR")" ]  # the private copy is gone
 }
 
-@test "a JSON file is refused a version that isn't valid JSON, and identical files change nothing" {
+@test "a JSON file is refused a version that isn't valid JSON, any file one that isn't text, and identical files change nothing" {
   mkdir -p "$HOME/.claude"; printf '{"hooks":{}}\n' > "$HOME/.claude/settings.json"
   printf '{"hooks":{' > "$NEW"
   change "$HOME/.claude/settings.json" "$NEW"
   [ "$status" -eq 1 ]; [[ "$output" == *"not valid JSON: nothing changed"* ]]
   [ "$(cat "$HOME/.claude/settings.json")" = '{"hooks":{}}' ]
+  printf 'export A=1\n' > "$HOME/.zshrc"; printf 'export A=1\n\0export B=2\n' > "$NEW"
+  change "$HOME/.zshrc" "$NEW"
+  [ "$status" -eq 2 ]; [[ "$output" == *"not text"* ]]; [[ "$output" != *"Type apply"* ]]
+  [ "$(cat "$HOME/.zshrc")" = 'export A=1' ]
   cp "$HOME/.claude/settings.json" "$NEW"; touch -t 202001010000 "$HOME/.claude/settings.json"
   change "$HOME/.claude/settings.json" "$NEW"
   [ "$status" -eq 0 ]; [[ "$output" == *"nothing to change"* ]]; [[ "$output" != *"Type apply"* ]]
@@ -94,7 +99,8 @@ EOF
   change "$F" "$NEW"
   [ "$status" -eq 3 ]
   [ "$(cat "$F")" = '{"a":1}' ]
-  copy="$(echo "$B"/*/proposed)"; cmp "$NEW" "$copy"; [ "$(stat -f %Lp "$copy")" = 600 ]
+  # The checked copy waits in the config folder the agent guards protect, not in the backups folder.
+  copy="$(echo "$HOME"/.config/fortkeep/change/*/proposed)"; cmp "$NEW" "$copy"; [ "$(stat -f %Lp "$copy")" = 600 ]
   [[ "$output" == *"sudo install -o $(id -un) -g $(stat -f %Sg "$F") -m 444 '$copy' '$F'"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/sudo-ran" ]
 }
