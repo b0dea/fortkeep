@@ -3,7 +3,7 @@
 . "$(dirname "$0")/../lib/agents.sh"
 . "$(dirname "$0")/../lib/baselines.sh"
 ID=GD-RC-01
-# The sweep reads every tracked file of every repo, so it runs in the weekly job only (and once, when there is no
+# The sweep reads every tracked file of every repo, and its untracked config, hook and agent files, so it runs in the weekly job only (and once, when there is no
 # result yet); other runs report the stored result with its age.
 # Kept beside the accepted baselines, where every agent guard refuses writes: a stored PASS mustn't be forgeable.
 STORE="$HOME/.config/fortkeep/repo-sweep.json"
@@ -43,6 +43,7 @@ finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it f
   printf '%s\n' "$out"
   exit 0
 }
+depth=5; [ -z "${FORTKEEP_WEEKLY_RUN:-}${FORTKEEP_LONG_RUN:-}" ] || depth=12
 skipped=""; looked=""; repos=(); blocked=""
 # Desktop and Downloads too: cloned or unzipped repos often land there.
 for d in dev Developer code src Projects work git repos workspace Development source Documents/GitHub Desktop Downloads; do
@@ -55,13 +56,16 @@ for d in dev Developer code src Projects work git repos workspace Development so
   while IFS= read -r p; do case "$p" in "$d"/*) [ ! -e "$p" ] || skipped=" (a private folder was excluded)" ;; esac; done <<EOF
 $(fortkeep_private_list)
 EOF
-  # A repo is a folder with .git in it (a folder, or a file for worktrees and submodules), at most 4 levels down.
+  # A repo is a folder with .git in it (a folder, or a file for worktrees and submodules). The runs with three times
+  # the time (the weekly job, a check typed at a keyboard) look up to 11 levels down, so repos nested in another
+  # (submodules, vendored clones, a harness's checkouts) are targets of their own; a normal run, which an agent
+  # waits for, looks 4 down.
   # Hidden folders (caches, .claude, .worktrees) and node_modules hold copies, not repos of yours.
   # NUL-separated, as a folder name can hold a newline; a repo folder that can't be opened is reported, not skipped.
   while IFS= read -r -d '' g; do
     if r="$(cd "${g%/.git}" 2>/dev/null && pwd -P && echo .)"; then r="${r%.}"; repos+=("${r%$'\n'}")
     else blocked="$blocked $(fortkeep_tilde "${g%/.git}")"; fi
-  done < <(fortkeep_walk "$d" -maxdepth 5 \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune -o -name .git -prune -print0)
+  done < <(fortkeep_walk "$d" -maxdepth "$depth" \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune -o -name .git -prune -print0)
 done
 blk=""; [ -z "$blocked" ] || blk=" macOS privacy settings blocked reading:$blocked."
 none() {  # the result when there is no repo to sweep
@@ -123,9 +127,12 @@ if ! xcode-select -p >/dev/null 2>&1 || [ ! -x /usr/bin/python3 ]; then
 fi
 # Time for the repos there are: with a fixed limit, a Mac with many repos could never finish its sweep.
 t="${FORTKEEP_SWEEP_TIMEOUT:-$(fortkeep_sweep_seconds $(( ${#args[@]} + nx + nn )) "${FORTKEEP_WEEKLY_RUN:-}${FORTKEEP_LONG_RUN:-}")}"
+# A repo too large to read in full has only its config, hook and agent files read. The runs with three times the
+# time (the weekly job, a check typed at a keyboard) read larger ones in full.
+big=5000; [ -z "${FORTKEEP_WEEKLY_RUN:-}${FORTKEEP_LONG_RUN:-}" ] || big=20000
 budget=$(( t > 20 ? t - 15 : t / 2 ))  # the scanner stops itself first, so a slow sweep still reports what it found
 # npm first (quick), the extension folders last (slow): a sweep cut short still covers the repos.
-out="$(fortkeep_timeout "$t" /usr/bin/python3 -I "$SCAN" --sweep --budget "$budget" ${priv[@]+"${priv[@]}"} ${npms[@]+"${npms[@]}"} \
+out="$(fortkeep_timeout "$t" /usr/bin/python3 -I "$SCAN" --sweep --budget "$budget" --max-files "$big" ${priv[@]+"${priv[@]}"} ${npms[@]+"${npms[@]}"} \
   ${args[@]+"${args[@]}"} ${trees[@]+"${trees[@]}"} 2>/dev/null)"; rc=$?
 [ "$rc" -ne 142 ] || finish ERROR "The repo sweep timed out after ${t}s" "Run the check again when the Mac is less busy$skipped"
 done_line="$(printf '%s\n' "$out" | grep '^DONE	' | tail -n 1)"
@@ -143,7 +150,7 @@ nh="$(count HIGH)"; nw="$(count WARN)"; nu="$(count UNREAD)"; np="$(count INFO)"
 lower=""; [ "$nw" -eq 0 ] || lower=" $nw lower-confidence finding(s) to look at: $(show WARN)."
 unread=""; [ "$nu" -eq 0 ] || unread=" Could not list the files of $nu repo(s): $(repos_of UNREAD)."
 [ "$ne" -eq 0 ] || unread="$unread Could not read $ne part(s) of the repos: $(show ERROR)."
-part=""; [ "$np" -eq 0 ] || part=" $np repo(s) over 5000 files had only their config, hook and agent files scanned: $(repos_of INFO)."
+part=""; [ "$np" -eq 0 ] || part=" $np repo(s) over $big files had only their config, hook and agent files scanned: $(repos_of INFO)."
 what="repo(s)"; [ "$nx" -eq 0 ] || what="repo(s) and extension folder(s)"
 partly=""
 if [ $((swept + nu)) -lt "$total" ]; then
