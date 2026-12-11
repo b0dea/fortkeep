@@ -60,8 +60,7 @@ read_also() {
   fi
   # A file that turns something on must be the person's alone, in a folder theirs alone: a file of their own, not a
   # link, that nobody else can write.
-  if ! { fortkeep_plain_store "${ALSO%/*}" "${ALSO##*/}" && [ -r "$ALSO" ] && [ -O "$ALSO" ] && [ -O "${ALSO%/*}" ] \
-      && [ -z "$(find "$ALSO" "${ALSO%/*}" -prune -perm +022 2>/dev/null)" ]; }; then
+  if ! { fortkeep_own_file "$ALSO" && [ -r "$ALSO" ]; }; then
     fail "casks, uv and npm: not run, as $(fortkeep_tilde "$ALSO") must be a file of your own that you can read and only you can write, not a link, in a folder only you can write"
     return 0
   fi

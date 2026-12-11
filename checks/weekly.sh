@@ -37,8 +37,7 @@ errs() { jq -r '[.results[]? | select(.status == "ERROR") | .id] | sort | .[]' "
 hand_on() {  # SUBJECT — the text on stdin goes to the notify program; says so in the log, and in a notification when it can't
   local rc why=""
   { [ -e "$NOTIFY" ] || [ -L "$NOTIFY" ]; } || return 0
-  if ! { fortkeep_plain_store "${NOTIFY%/*}" notify && [ -x "$NOTIFY" ] && [ -O "$NOTIFY" ] && [ -O "${NOTIFY%/*}" ] \
-      && [ -z "$(find "$NOTIFY" "${NOTIFY%/*}" -prune -perm +022 2>/dev/null)" ]; }; then
+  if ! { fortkeep_own_file "$NOTIFY" && [ -x "$NOTIFY" ]; }; then
     why="it must be a program of your own that you can run: a file, not a link, that only you can write, in a folder only you can write"
   else
     fortkeep_timeout 60 "$NOTIFY" "$1" >/dev/null 2>&1; rc=$?
@@ -161,14 +160,9 @@ fi
 # counts them. The review then passes, so a banner says what was redacted: each was readable until now and needs
 # revoking.
 # The opt-in counts only as a plain file of the person's own, not a link, in a folder only they can write: anything
-# else at that path was not made by the fix, so it redacts nothing and says so in the log. (The test the notify
-# program gets, less its being a program.)
-own_plain_file() {  # FILE
-  fortkeep_plain_store "${1%/*}" "${1##*/}" && [ -f "$1" ] && [ -O "$1" ] && [ -O "${1%/*}" ] \
-    && [ -z "$(find "$1" "${1%/*}" -prune -perm +022 2>/dev/null)" ]
-}
+# else at that path was not made by the fix, so it redacts nothing and says so in the log.
 M="$HOME/.config/fortkeep/transcript-scrub-weekly"
-if { [ -e "$M" ] || [ -L "$M" ]; } && ! own_plain_file "$M"; then
+if { [ -e "$M" ] || [ -L "$M" ]; } && ! fortkeep_own_file "$M"; then
   echo "Transcripts: not redacted: $(fortkeep_tilde "$M") must be a file of yours, not a link, in a folder only you can write; BL-SE-10's fix writes it"
 elif [ -e "$M" ]; then
   echo "Transcripts: redacting values that look like secrets"

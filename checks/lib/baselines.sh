@@ -10,6 +10,12 @@ fortkeep_plain_store() {  # DIR [FILE...] — true when DIR is absent or a real 
   [ ! -L "$d" ] && { [ ! -e "$d" ] || [ -d "$d" ]; } || return 1
   for f in "$@"; do [ ! -L "$d/$f" ] && { [ ! -e "$d/$f" ] || [ -f "$d/$f" ]; } || return 1; done
 }
+# A file that makes something run unattended (the notify program, the update job's opt-in, the weekly redaction
+# opt-in) counts only when the person alone can have put it there.
+fortkeep_own_file() {  # FILE — true when it is a plain file of the person's own, not a link, that only they can write, in a folder the same
+  fortkeep_plain_store "${1%/*}" "${1##*/}" && [ -f "$1" ] && [ -O "$1" ] && [ -O "${1%/*}" ] \
+    && [ -z "$(find "$1" "${1%/*}" -prune -perm +022 2>/dev/null)" ]
+}
 
 fortkeep_baseline_safe() {  # true when the baseline folder and its parent are absent or real folders, and each baseline absent or a plain file
   local d; d="$(fortkeep_baseline_dir)"
