@@ -12,7 +12,7 @@
 html="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")" || { echo "could not find the folder of $1" >&2; exit 2; }
 pdf="${html%.html}.pdf"
 limit="${FORTKEEP_PDF_TIMEOUT:-60}"
-case "$limit" in ''|*[!0-9]*|0*) limit=60 ;; esac  # a whole number of seconds; perl's alarm 0 would mean no limit
+case "$limit" in ''|*[!0-9]*|0*|?????*) limit=60 ;; esac  # 1 to 9999 seconds; perl's alarm sets no limit for 0 or a number too big for it
 by_hand="open $html in any browser, then File → Print → Save as PDF"
 # The command that makes this page again outside any agent, in the person's own Terminal, where no sandbox stops the
 # browser.
