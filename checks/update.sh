@@ -66,3 +66,5 @@ if [ -n "$moved" ]; then
 elif [ -n "$current" ]; then fortkeep_note_release "$current" "$R" || :; echo "Already on the newest release, $current."
 elif on_branch; then stop "found no release signed by a maintainer this copy lists in .github/allowed_signers."
 else echo "No newer release signed by a maintainer this copy lists."; fi
+# The files an applied fix copied elsewhere (the git scanner, the PATH snippet) follow the release, by its own script.
+if [ -n "$moved$current" ] && [ -x "$R/fixes/refresh.sh" ]; then "$R/fixes/refresh.sh" || :; fi

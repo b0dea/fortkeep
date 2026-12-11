@@ -42,6 +42,12 @@ detached() { ! git -C "$T" symbolic-ref -q HEAD; }
   update; [ "$status" -eq 0 ]; [[ "$output" == *"v1.10.0"* ]]; on v1.10.0; detached
   update; [ "$status" -eq 0 ]; [[ "$output" == *"Already on the newest release"* ]]; on v1.10.0
 }
+@test "update.sh runs the refresh script of the release it is on, after a move and when already current" {
+  mkdir -p "$O/fixes"; printf '#!/bin/bash\necho ran >> "%s"\n' "$BATS_TEST_TMPDIR/refreshed" > "$O/fixes/refresh.sh"
+  chmod +x "$O/fixes/refresh.sh"; release v1.1.0 a
+  update; [ "$status" -eq 0 ]; on v1.1.0; [ "$(grep -c ran "$BATS_TEST_TMPDIR/refreshed")" -eq 1 ]
+  update; [ "$status" -eq 0 ]; [[ "$output" == *"Already on the newest release"* ]]; [ "$(grep -c ran "$BATS_TEST_TMPDIR/refreshed")" -eq 2 ]
+}
 @test "update.sh passes over a newer tag that isn't a release a listed maintainer signed, and names it" {
   release v1.1.0 a
   echo evil > "$O/version"; commit "$O"
