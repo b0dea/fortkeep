@@ -253,6 +253,23 @@ gone() { for _ in $(seq 20); do kill -0 "$1" 2>/dev/null || break; sleep 0.1; do
   [ "${#lines[@]}" -eq 2 ]; [[ "$output" != *"$Pp/home"* ]]
 }
 
+@test "fortkeep_claude_dirs lists a config folder kept beside ~/.claude under another name, with or without CLAUDE_CONFIG_DIR" {
+  . "$REPO/checks/lib/common.sh"; . "$REPO/checks/lib/agents.sh"
+  mkdir -p "$HOME/.claude" "$HOME/.claude-work/projects" "$HOME/.claude-other" "$HOME/.claude-tool"
+  echo '{}' > "$HOME/.claude-other/.claude.json"; echo '{}' > "$HOME/.claude-tool/settings.json"   # a tool's own folder isn't one
+  Hp="$(cd "$HOME" && pwd -P)"
+  run fortkeep_claude_dirs
+  [ "${#lines[@]}" -eq 3 ]; [[ "$output" == *"$Hp/.claude-work"* ]]; [[ "$output" == *"$Hp/.claude-other"* ]]; [[ "$output" != *claude-tool* ]]
+  CLAUDE_CONFIG_DIR="$HOME/.claude-work" run fortkeep_claude_dirs
+  [ "${#lines[@]}" -eq 3 ]
+  # Codex the same: a second folder it has used counts, an empty look-alike doesn't.
+  mkdir -p "$HOME/.codex" "$HOME/.codex-work/sessions" "$HOME/.codex-empty"
+  run fortkeep_codex_dirs
+  [ "${#lines[@]}" -eq 2 ]; [[ "$output" == *".codex-work"* ]]; [[ "$output" != *codex-empty* ]]
+  CODEX_HOME="$HOME/.codex-work" run fortkeep_codex_dirs
+  [ "${#lines[@]}" -eq 2 ]
+}
+
 @test "fortkeep_claude_dirs skips a private profile whose entry is spelled as the physical path under a symlinked HOME" {
   . "$REPO/checks/lib/common.sh"; . "$REPO/checks/lib/agents.sh"
   mkdir -p "$HOME/.claude" "$HOME/.aimux/profiles/home"; echo '{}' > "$HOME/.aimux/profiles/home/settings.json"
