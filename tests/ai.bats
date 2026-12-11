@@ -389,6 +389,8 @@ good_managed() {
   chk BL-AI-03; [ "$(field status)" = PASS ]
   mkdir -p "$HOME/.config/fortkeep"; touch "$HOME/.config/fortkeep/path-front.sh"
   chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/path-front.sh"* ]]
+  rm "$HOME/.config/fortkeep/path-front.sh"; touch "$HOME/.config/fortkeep/notify"   # the weekly check's notify program too
+  chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/notify"* ]]
   jq -n '{permissions:{deny:["Edit(/settings.json)", "Edit(~/.config/fortkeep/**)"]}}' > "$C1/settings.json"
   chk BL-AI-03; [ "$(field status)" = PASS ]
 }

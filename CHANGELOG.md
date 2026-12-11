@@ -28,6 +28,10 @@ What changed in each release, for someone deciding whether to update. Each
   Desktop, Documents, Downloads and the browsers' data. For the browser profile checks and the key-file check, the
   weekly job now keeps the answer of the last review that could read them, with its date, for 35 days. Its repo
   sweep covers the folders it can read and names the ones it couldn't; your next `fortkeep check` sweeps those too.
+- **The weekly check can send its review on, by mail or chat.** Put a program of your own at
+  `~/.config/fortkeep/notify`: each week that something fails and isn't accepted, it gets the list as text, new
+  ones first. Accept a control you mean to keep (`fortkeep accept ID "reason"`) and it stops coming. See
+  `docs/notify.md`. BL-AI-03 now asks that agents be denied edits to that program, as for the PATH file.
 
 ## 0.1.8
 
