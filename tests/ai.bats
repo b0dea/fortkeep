@@ -394,6 +394,12 @@ good_managed() {
   echo '{}' > "$C1/settings.json"
   chk BL-AI-02; [ "$(field status)" = PASS ]
 }
+@test "BL-AI-03 an ask rule protects only from the root-owned managed settings, where the agent can't take it out" {
+  jq -n '{permissions:{ask:["Edit(/settings.json)"]}}' > "$C1/settings.json"
+  chk BL-AI-03; [ "$(field status)" = FAIL ]
+  echo '{}' > "$C1/settings.json"; jq -n --arg r "Edit(/$C1/settings.json)" '{permissions:{ask:[$r]}}' > "$(managed)"   # // = an absolute path
+  chk BL-AI-03; [ "$(field status)" = PASS ]
+}
 @test "BL-AI-03 the PATH file BL-SC-02 installs and the weekly redaction opt-in must be protected when they exist" {
   jq -n '{permissions:{deny:["Edit(/settings.json)"]}}' > "$C1/settings.json"
   chk BL-AI-03; [ "$(field status)" = PASS ]

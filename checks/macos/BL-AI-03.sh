@@ -18,8 +18,11 @@ phys() {  # PATH — the same path with its folder's symlinks resolved, when tha
   [ -d "$d" ] && printf '%s/%s\n' "$(cd "$d" && pwd -P)" "$(basename "$1")"
   return 0
 }
-deny_rules() {  # SETTINGS BASE — its Edit deny rules as absolute glob patterns
-  jq -r '.permissions.deny // [] | .[] | strings | select(test("^Edit\\(.+\\)$"))' "$1" 2>/dev/null \
+deny_rules() {  # SETTINGS BASE [ask] — its Edit deny rules as absolute glob patterns; with "ask", its ask rules too
+  # An ask rule lets the edit through only when the person approves it. It counts from the root-owned managed
+  # settings alone: one in a file the agent can edit could be taken out by the agent.
+  jq -r --arg a "${3:-}" '(.permissions.deny // []) + (if $a == "ask" then (.permissions.ask // []) else [] end)
+      | .[] | strings | select(test("^Edit\\(.+\\)$"))' "$1" 2>/dev/null \
     | while IFS= read -r r; do
         p="${r#*(}"; p="${p%)}"
         case "$p" in
@@ -49,7 +52,7 @@ EOF
 good_json() { jq -e 'type == "object"' "$1" >/dev/null 2>&1; }
 mrules=""; mbad=0
 if [ -f "$m" ]; then
-  if good_json "$m"; then mrules="$(deny_rules "$m" "$(dirname "$m")")"; else mbad=1; fi
+  if good_json "$m"; then mrules="$(deny_rules "$m" "$(dirname "$m")" ask)"; else mbad=1; fi
 fi
 total=0; good=0; missing=""; cmissing=""; undecided=""; priv=""
 [ "$mbad" -eq 0 ] || [ -z "$dirs" ] || undecided=" managed settings"
