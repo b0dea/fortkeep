@@ -203,6 +203,7 @@ fortkeep version [--json]                  which release this is, and where
 fortkeep accept ID "reason" | --remove ID  keep a failed control as it is, with your reason
 fortkeep private add|remove|count          folders every check skips
 fortkeep baseline accept                   accept what is on this Mac now as your baseline
+fortkeep change FILE NEW_VERSION           change a file your agent may not edit: shows the difference, applies it on your yes
 fortkeep uninstall                         remove fortkeep's state, once its fixes are undone
 ```
 

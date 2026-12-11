@@ -37,3 +37,17 @@ EOF
   run bash -c "printf '{\"tool_name\":\"WebFetch\",\"tool_input\":{\"url\":\"https://example.invalid\"}}' | /usr/bin/python3 -I '$G'"
   [ "$status" -eq 2 ]; [[ "$output" == *"WebFetch"* ]]
 }
+@test "the deep guard asks the person about a Claude Code edit to a file on an ask line, and still refuses it from the shell" {
+  mkdir -p "$HOME/.config/fortkeep" "$HOME/.claude"; printf 'ask ~/.claude/settings.json\n' > "$HOME/.config/fortkeep/guard.local"
+  edit_in() { jq -cn --arg p "$HOME/.claude/settings.json" --arg m "$1" '{tool_name:"Edit", permission_mode:$m, tool_input:{file_path:$p, old_string:"a", new_string:"b"}}' | guard; }
+  run edit_in default
+  [ "$status" -eq 0 ]; [ "$(printf '%s' "$output" | jq -r .hookSpecificOutput.permissionDecision)" = ask ]
+  [[ "$(printf '%s' "$output" | jq -r .hookSpecificOutput.permissionDecisionReason)" == *"$HOME/.claude/settings.json"* ]]
+  # In a mode that skips prompts the question may never reach the person, so the edit stays refused.
+  for mode in bypassPermissions acceptEdits auto; do
+    run edit_in "$mode"; [ "$status" -eq 2 ]; [[ "$output" == *"default permission mode"* ]]
+  done
+  run bash_cmd "echo '{}' > ~/.claude/settings.json"; [ "$status" -eq 2 ]; [[ "$output" == *"the Edit tool can"* ]]
+  printf 'ask ~/.config/fortkeep/guard.local\n' > "$HOME/.config/fortkeep/guard.local"
+  run bash_cmd 'ls'; [ "$status" -eq 2 ]; [[ "$output" == *"line 1 of its local protected list"* ]]
+}

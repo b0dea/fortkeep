@@ -3,6 +3,28 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.10
+
+- **Change a file your agent may not edit, with its help: `fortkeep change FILE NEW_VERSION`.** The guards stop an
+  agent from editing the files that steer it (its settings and hooks, your shell startup files, git config). Now any
+  agent can write the new version to a file of its own, and you type this one command in the Terminal: it shows the
+  difference, applies it when you type `apply`, and keeps the old version in the backups folder. It never runs inside
+  an agent.
+- **In Claude Code, you can also be asked instead.** A rule under `permissions.ask` in the root-owned managed
+  settings now counts for BL-AI-03, as a `deny` rule does: Claude Code shows you each edit to that file and waits for
+  your answer. The optional deep guard takes `ask` lines in its local list for the same files, so it asks instead of
+  refusing, in Claude Code's default permission mode only (`docs/deep-guard.md`). Codex and OpenCode have no such
+  prompt, so there the command above is the way.
+- **The deep guard no longer refuses every `make` in a repo with one risky recipe.** It judges the recipes the named
+  targets run, and every recipe when it can't tell. It now refuses commands handed to a terminal window to run
+  (`open` of a `.command` file, AppleScript's `do script`), where no guard sees them.
+- **Several accounts of one agent are checked the same from anywhere.** A config folder kept beside `~/.claude` or
+  `~/.codex` under another name (`~/.claude-work`, used through `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) now counts
+  whoever runs the check. Before, a check your agent ran from such an account reported its files as changed since
+  your baseline, an urgent finding, because a baseline accepted in the Terminal never included them. After
+  updating, type `fortkeep baseline accept` once.
+- **On macOS 15 the malware-process check no longer reads plutil's error text as a launch item's program.**
+
 ## 0.1.9
 
 - **After you update, two things to do once.** Type `fortkeep update` a second time: the update that brings this

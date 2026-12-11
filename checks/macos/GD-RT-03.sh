@@ -356,9 +356,11 @@ for d in "$HOME/Library/LaunchAgents" "$(fortkeep_path /Library/LaunchAgents)" "
   pub "$d" || continue
   for p in "$d"/*.plist; do
     [ -f "$p" ] || continue
-    c="$(plutil -extract Program raw -o - "$p" 2>/dev/null) $(plutil -extract ProgramArguments json -o - "$p" 2>/dev/null | jq -r 'join(" ")' 2>/dev/null)"
+    # Only a successful answer is a value: on macOS 15, plutil prints its "no value at that key path" error on stdout.
+    c="$(plutil -extract Program raw -o - "$p" 2>/dev/null)" || c=""
+    c="$c $(plutil -extract ProgramArguments json -o - "$p" 2>/dev/null | jq -r 'join(" ")' 2>/dev/null)"
     [ -z "$(printf '%s\n' "$c" | tr '\n' ' ' | sus)" ] || hit "$(fortkeep_tilde "$p") runs inline code or a staged loader"
-    l="$(plutil -extract Label raw -o - "$p" 2>/dev/null)"; b="${p##*/}"
+    l="$(plutil -extract Label raw -o - "$p" 2>/dev/null)" || l=""; b="${p##*/}"
     f="$(lfam "$l")"; [ -n "$f" ] || f="$(lfam "${b%.plist}")"
     if [ -n "$f" ]; then k="${d##*/}"; hit "$(fortkeep_tilde "$p") is $f's ${k%s}"; continue; fi
     case "$(printf '%s' "$l" | tr '[:upper:]' '[:lower:]')" in

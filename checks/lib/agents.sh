@@ -34,6 +34,12 @@ fortkeep_claude_scan() {  # config folders, physical paths, each once; a "!skipp
         done
       fi
     fi
+    # A config folder kept beside ~/.claude under another name (~/.claude-work), as people who run several accounts
+    # with CLAUDE_CONFIG_DIR do. It counts once Claude has used it, whoever runs the check: a baseline taken in the
+    # Terminal and a check run from an agent session that sets the variable then see the same folders.
+    for p in "$HOME"/.claude-*/; do
+      if [ -d "${p}projects" ] || [ -f "${p}.claude.json" ]; then list="$list:${p%/}"; fi
+    done
   fi
   for d in $list; do
     [ -n "$d" ] && [ -d "$d" ] || continue
@@ -173,10 +179,13 @@ fortkeep_zed_settings() { printf '%s\n' "$HOME/.config/zed/settings.json"; }
 
 fortkeep_codex_present() { fortkeep_real_cmd codex >/dev/null || fortkeep_app Codex >/dev/null; }  # needs apps.sh
 
-fortkeep_codex_dirs() {  # Codex config folders: $CODEX_HOME and ~/.codex, each once; "!skipped" for a private one
+fortkeep_codex_dirs() {  # Codex config folders: $CODEX_HOME, ~/.codex and used ~/.codex-* ones, each once; "!skipped" for a private one
   local d p seen=""
-  for d in "${CODEX_HOME:-}" "$HOME/.codex"; do
+  # A second Codex folder kept beside ~/.codex (~/.codex-work, used through CODEX_HOME) counts once Codex has used
+  # it, whoever runs the check, as for Claude Code's folders above.
+  for d in "${CODEX_HOME:-}" "$HOME/.codex" "$HOME"/.codex-*; do
     [ -n "$d" ] || continue
+    case "$d" in "$HOME"/.codex-*) [ -f "$d/config.toml" ] || [ -d "$d/sessions" ] || continue ;; esac
     p="$d"; [ -d "$d" ] && p="$(cd "$d" && pwd -P)"
     if fortkeep_is_private "$d" || fortkeep_private_physical "$p"; then printf '!skipped\n'; continue; fi
     case ":$seen:" in *":$p:"*) continue ;; esac

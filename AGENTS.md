@@ -44,6 +44,9 @@ In a person's session the guards allow only this:
 - Nothing in this repo is written by hand: `checks/configure.sh` saves settings and `checks/run.sh` writes results.
 - Use the read tool for files, never `ls`, `cat`, `grep` or `python3`. If the guards refuse a tool, don't try the same
   thing another way (a subagent, another tool, another spelling): tell the person what was refused.
+- When the person wants a protected file changed (agent settings or hooks, shell start-up files, git config), write
+  the new version to a file you may write and give them `fortkeep change <file> <new version>` to type in the Terminal
+  app; it shows them the difference and applies it on their yes. Never try another way round the guards.
 
 ## How results work
 
