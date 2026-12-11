@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$name" ] || usage
 [ -f "$res" ] || { echo "no results yet: run checks/run.sh first" >&2; exit 2; }
-jq -e '(.run | type == "string") and (.macos | type == "string") and (.overlays | type == "array") and (.results | type == "array")' "$res" >/dev/null 2>&1 \
+jq -e '(.run | type == "string" and test("^[0-9]{8}T[0-9]{6}Z$")) and (.macos | type == "string") and (.overlays | type == "array") and (.results | type == "array")' "$res" >/dev/null 2>&1 \
   || { echo "results.json is not a valid fortkeep report" >&2; exit 2; }
 CONTROLS="${FORTKEEP_CONTROLS:-$FORTKEEP_REPO/controls/controls.json}"
 want="$(jq -r --slurpfile r "$res" '($r[0].overlays | map("overlay:" + .)) as $ov
@@ -151,12 +151,12 @@ TITLE="$H_TITLE" NOTICE="$H_NOTICE" CONTAINS="$H_CONTAINS" DETAIL="$H_DETAIL" ME
   perl -0pe 's/\{\{(TITLE|NOTICE|CONTAINS|DETAIL|META|SCORE|IDS|TALLY|ROWS)\}\}/$ENV{$1}/g' "$FORTKEEP_REPO/templates/posture-summary.html" > "$htmp" \
   || { rm -f "$htmp"; fail "could not render $out.html"; }
 tmp="$(mktemp "$dir/.$out.XXXXXX")" || fail "could not create temporary file"
-MDTEXT="$(NAME="$name" MACOS="$MACOS" LAYERS="$LAYERS" jq -rn "$MDESC"'env.NAME, env.MACOS, env.LAYERS | md')" \
+MDTEXT="$(NAME="$name" RUN="$RUN" MACOS="$MACOS" LAYERS="$LAYERS" jq -rn "$MDESC"'env.NAME, env.RUN, env.MACOS, env.LAYERS | md')" \
   || fail "could not build the Markdown details"
-{ IFS= read -r MDNAME; IFS= read -r MDMACOS; IFS= read -r MDLAYERS; } <<<"$MDTEXT"
+{ IFS= read -r MDNAME; IFS= read -r MDRUN; IFS= read -r MDMACOS; IFS= read -r MDLAYERS; } <<<"$MDTEXT"
 # A placeholder that is empty takes the blank line after it along.
 TITLE="$TITLE" NOTICE="${NOTICE:+> $NOTICE}" CONTAINS="$CONTAINS" DETAIL="$DETAIL" \
-  NAME="$MDNAME" CHECKED="$CHECKED" RUN="$RUN" MACOS="$MDMACOS" LAYERS="$MDLAYERS" SUMMARY="$SUMMARY" TABLE="$TABLE" ACCEPTED="$ACCEPTED" \
+  NAME="$MDNAME" CHECKED="$CHECKED" RUN="$MDRUN" MACOS="$MDMACOS" LAYERS="$MDLAYERS" SUMMARY="$SUMMARY" TABLE="$TABLE" ACCEPTED="$ACCEPTED" \
   VERSION="$VERSION" COMMIT="$COMMIT" CTLHASH="$CTLHASH" \
   perl -0pe 's{\{\{(TITLE|NOTICE|CONTAINS|DETAIL|NAME|CHECKED|RUN|MACOS|LAYERS|SUMMARY|TABLE|ACCEPTED|VERSION|COMMIT|CTLHASH)\}\}(\n\n)?}{length $ENV{$1} ? $ENV{$1} . (defined $2 ? $2 : "") : ""}ge' \
   "$FORTKEEP_REPO/templates/posture-summary.md" > "$tmp" \

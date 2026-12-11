@@ -312,11 +312,16 @@ EOF
   [ -f "$FORTKEEP_REPORTS/latest/posture-summary.md" ]
   grep -q "Test Person" "$FORTKEEP_REPORTS/latest/posture-summary.md"
   [[ "$output" == *posture-summary.html* ]]
-  [[ "$output" == *"No PDF was made"* ]]
+  [ "${lines[${#lines[@]}-1]}" = "No PDF was made: why, and how to get one, is above." ]
+  # With a browser that prints: the PDF's line, and no "No PDF" line at the end
+  c="$FORTKEEP_SYSROOT/Applications/Google Chrome.app/Contents/MacOS"; mkdir -p "$c"
+  printf '#!/bin/bash\nfor a; do case "$a" in --print-to-pdf=*) printf "%%%%PDF-1.4\\n%%%%%%%%EOF\\n" > "${a#*=}" ;; esac; done\n' > "$c/Google Chrome"
+  chmod +x "$c/Google Chrome"
   run D summary --detail --name "Test Person"
   [ "$status" -eq 0 ]
   [ -f "$FORTKEEP_REPORTS/latest/posture-report.md" ]
-  [[ "$output" == *posture-report.html*"people you trust"* ]]
+  [[ "$output" == *posture-report.html*"posture-report.pdf is the same as a PDF."*"people you trust"* ]]
+  [ "${lines[${#lines[@]}-1]}" = "It holds file names and paths from this Mac: keep it to yourself and people you trust." ]
   run D summary </dev/null
   [ "$status" -eq 2 ]; [[ "$output" == *"--name"* ]]
 }

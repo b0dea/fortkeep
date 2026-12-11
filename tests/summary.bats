@@ -191,12 +191,12 @@ profile_of() { sed -n 's/^--user-data-dir=//p' "$BATS_TEST_TMPDIR/args"; }  # th
   run "$REPO/summary/build.sh" --name "Test Person"
   [ "$status" -eq 0 ]
   [ -f "$R/posture-summary.html" ]; [ ! -e "$R/posture-summary.pdf" ]
-  [[ "$output" == *"No PDF was made: Google Chrome is not installed"* ]]
+  [[ "$output" == *"No PDF was made: no browser fortkeep can print with is installed"* ]]
   [ "${lines[${#lines[@]}-1]}" = "To get it, open $(cd "$R" && pwd -P)/posture-summary.html in any browser, then File → Print → Save as PDF." ]
 }
 
 @test "a browser that fails, crashes or writes a partial file leaves no PDF; the last line says how to get one" {
-  for body in ':' 'echo "<html>not a pdf" > "$out"' 'printf "%%PDF-1.4 cut short" > "$out"' "$WHOLE; kill -ABRT \$\$"; do
+  for body in ':' 'echo "<html>not a pdf" > "$out"' 'printf "%%PDF-1.4 cut short" > "$out"' "$WHOLE; exit 134"; do
     fake_browser "$body"
     run "$REPO/summary/build.sh" --detail --name "Test Person"
     [ "$status" -eq 0 ]; [ ! -e "$R/posture-report.pdf" ]
@@ -204,7 +204,7 @@ profile_of() { sed -n 's/^--user-data-dir=//p' "$BATS_TEST_TMPDIR/args"; }  # th
     [[ "${lines[${#lines[@]}-1]}" == "To get it, run fortkeep summary --detail in the Terminal app, outside your coding agent, or open "* ]]
     case "$body" in
       :) [[ "$output" == *"No PDF was made: Google Chrome wrote no PDF."* ]] ;;
-      *kill*) [[ "$output" == *"Google Chrome was stopped (signal ABRT): a coding agent's sandbox can do that."* ]] ;;
+      *134*) [[ "$output" == *"Google Chrome was stopped (signal ABRT): a coding agent's sandbox can do that."* ]] ;;
       *) [[ "$output" == *"what Google Chrome wrote is not a whole PDF"* ]] ;;
     esac
   done
@@ -216,7 +216,7 @@ profile_of() { sed -n 's/^--user-data-dir=//p' "$BATS_TEST_TMPDIR/args"; }  # th
   start=$(date +%s)
   FORTKEEP_PDF_TIMEOUT=1 run "$REPO/summary/pdf.sh" "$R/r.html"
   [ "$status" -eq 4 ]
-  [[ "$output" == *"Google Chrome did not finish within 1 seconds"* ]]
+  [[ "$output" == *"Google Chrome did not finish within the time limit (1 s)"* ]]
   [ $(( $(date +%s) - start )) -lt 10 ]
   [ ! -e "$(profile_of)" ]
 }
@@ -321,4 +321,35 @@ profile_of() { sed -n 's/^--user-data-dir=//p' "$BATS_TEST_TMPDIR/args"; }  # th
   [ "$(grep -c "$rlo" "$A" "$H" | cut -d: -f2 | sort -u)" = 0 ]
   grep -qF -- '· ERROR · Could not check' "$A"
   grep -qF '<span class="pill error">ERROR</span><span class="tag">Could not check</span>' "$H"
+}
+
+@test "inside an agent's sandbox the browser is never started, and the last line says how to get the PDF" {
+  fake_browser "$WHOLE"
+  CODEX_SANDBOX=seatbelt run "$REPO/summary/build.sh" --name "Test Person"
+  [ "$status" -eq 0 ]; [ ! -e "$R/posture-summary.pdf" ]; [ ! -e "$BATS_TEST_TMPDIR/args" ]
+  [[ "$output" == *"No PDF was made: this runs inside a coding agent's sandbox, which stops the browser."* ]]
+  [[ "${lines[${#lines[@]}-1]}" == "To get it, run fortkeep summary in the Terminal app, outside your coding agent, or open "* ]]
+}
+
+@test "Ctrl-C during the PDF stops the build by that signal, with no browser, no profile and no PDF line left" {
+  fake_browser "echo \$\$ > '$BATS_TEST_TMPDIR/browser-pid'; sleep 30"
+  perl -e 'setpgrp; $SIG{INT} = "DEFAULT"; exec @ARGV' "$REPO/summary/build.sh" --name "Test Person" \
+    > "$BATS_TEST_TMPDIR/out" 2>/dev/null & w=$!
+  for _ in $(seq 100); do [ -s "$BATS_TEST_TMPDIR/browser-pid" ] && break; sleep 0.1; done
+  prof="$(profile_of)"; b="$(cat "$BATS_TEST_TMPDIR/browser-pid")"
+  [ -d "$prof" ]; [ -n "$b" ]
+  kill -s INT -- "-$w"
+  rc=0; wait "$w" || rc=$?
+  [ "$rc" -eq 130 ]
+  for _ in $(seq 20); do kill -0 "$b" 2>/dev/null || break; sleep 0.1; done
+  run kill -0 "$b"; [ "$status" -ne 0 ]
+  [ ! -e "$prof" ]
+  [ "$(grep -c '\.pdf$' "$BATS_TEST_TMPDIR/out")" = 0 ]
+}
+
+@test "a run id that is not one is refused, not written into the summary" {
+  jq '.run = "20261016T050000Z <img src=http://evil.example/x>"' "$R/results.json" > "$R/r.tmp" && mv "$R/r.tmp" "$R/results.json"
+  run "$REPO/summary/build.sh" --detail --name "Test Person"
+  [ "$status" -eq 2 ]; [[ "$output" == *"not a valid fortkeep report"* ]]
+  [ ! -e "$R/posture-report.md" ]; [ ! -e "$R/posture-report.html" ]
 }

@@ -12,6 +12,7 @@
 html="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")" || { echo "could not find the folder of $1" >&2; exit 2; }
 pdf="${html%.html}.pdf"
 limit="${FORTKEEP_PDF_TIMEOUT:-60}"
+case "$limit" in ''|*[!0-9]*|0*) limit=60 ;; esac  # a whole number of seconds; perl's alarm 0 would mean no limit
 by_hand="open $html in any browser, then File → Print → Save as PDF"
 # The command that makes this page again outside any agent, in the person's own Terminal, where no sandbox stops the
 # browser.
@@ -24,6 +25,9 @@ none() {  # EXIT_CODE REASON
   exit "$1"
 }
 [ ! -d "$pdf" ] || { echo "No PDF was made: $pdf is a folder. Move it away, then build again." >&2; exit 4; }
+# Inside an agent's sandbox the browser is stopped every time, after seconds, leaving a crash report: don't start it.
+# Codex marks its sandbox with CODEX_SANDBOX.
+[ -z "${CODEX_SANDBOX:-}" ] || none 4 "this runs inside a coding agent's sandbox, which stops the browser"
 
 # Only browsers seen to print with these flags. Brave is left out: headless, it starts its own services and never
 # prints. Arc's own shell may not honour --headless or --user-data-dir, and would then open the person's profile.
@@ -35,7 +39,9 @@ for n in "${BROWSERS[@]}"; do
   tried=1
   profile="$(mktemp -d "${TMPDIR:-/tmp}/fortkeep-pdf.XXXXXX")" || none 4 "could not create a temporary folder for $n"
   trap 'rm -rf "$profile"' EXIT
-  trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+  # Stopped from outside: the EXIT trap removes the profile, then the script dies of the same signal, so its caller
+  # stops too.
+  trap 'trap - HUP; kill -HUP $$' HUP; trap 'trap - INT; kill -INT $$' INT; trap 'trap - TERM; kill -TERM $$' TERM
   url="file://$(printf '%s' "$html" | perl -pe 's/([^A-Za-z0-9\/._~-])/sprintf("%%%02X", ord $1)/ge')"
   # fortkeep_timeout ends the browser's whole process group when it returns or is stopped, so no helper outlives it.
   fortkeep_timeout "$limit" "$app/Contents/MacOS/$n" --headless --disable-gpu --user-data-dir="$profile" \
@@ -53,12 +59,12 @@ for n in "${BROWSERS[@]}"; do
   fi
   if sig="$(fortkeep_signal_name "$rc")"; then
     why="$n was stopped (signal $sig)$([ "$sig" = ABRT ] && echo ": a coding agent's sandbox can do that")"
-  elif [ "$rc" -eq 142 ]; then why="$n did not finish within $limit seconds"
+  elif [ "$rc" -eq 142 ]; then why="$n did not finish within the time limit ($limit s)"
   elif [ "$rc" -ne 0 ]; then why="$n stopped with exit $rc"
   elif [ -s "$out" ]; then why="what $n wrote is not a whole PDF"
   else why="$n wrote no PDF"; fi
   rm -rf "$profile" || echo "could not remove the browser's temporary profile: $profile" >&2
   trap - EXIT
 done
-[ -n "$tried" ] || none 3 "Google Chrome is not installed, and macOS has nothing else that prints a web page to PDF"
+[ -n "$tried" ] || none 3 "no browser fortkeep can print with is installed (it uses Google Chrome)"
 none 4 "$why"

@@ -80,20 +80,53 @@ setup() { setup_env; . "$REPO/checks/lib/common.sh"; }
   [ $(( $(date +%s) - start )) -lt 4 ]
 }
 
-@test "fortkeep_timeout stopped by INT, TERM or HUP takes the command along and gives 128+N" {
+# A script that sources common.sh and runs a command under fortkeep_timeout 30, then prints "next" and its exit code. It starts in its
+# own process group when GROUP is 1, with SIGNALS (space-separated) set to DISPOSITION: DEFAULT as from a terminal, or
+# IGNORE as under nohup; a background job of the test shell would otherwise start with INT ignored. The command
+# writes its pid to PIDFILE. Run it with & : it replaces the background job, so $! is the script.
+timed_script() {  # PIDFILE GROUP DISPOSITION SIGNALS
+  exec perl -e 'my ($g, $d, $s) = splice @ARGV, 0, 3; setpgrp if $g; $SIG{$_} = $d for split / /, $s; exec @ARGV' "$2" "$3" "$4" \
+    /bin/bash -c '. "$1/checks/lib/common.sh"; fortkeep_timeout 30 /bin/bash -c "echo \$\$ > \"\$0\"; sleep 30" "$2"; echo "next $?"' \
+    _ "$REPO" "$1"
+}
+gone() { for _ in $(seq 20); do kill -0 "$1" 2>/dev/null || break; sleep 0.1; done; ! kill -0 "$1" 2>/dev/null; }  # PID
+
+@test "fortkeep_timeout stopped by INT, TERM or HUP takes the command along and reports 128+N" {
   P="$BATS_TEST_TMPDIR/pid"
   for s in INT:130 TERM:143 HUP:129; do
     rm -f "$P"
-    fortkeep_timeout 30 /bin/bash -c 'echo $$ > "$0"; sleep 30' "$P" & w=$!
+    timed_script "$P" 0 DEFAULT "${s%:*}" > "$BATS_TEST_TMPDIR/out" & w=$!
     for _ in $(seq 50); do [ -s "$P" ] && break; sleep 0.1; done
     child="$(cat "$P")"; perl_pid="$(pgrep -P "$w" perl)"
     [ -n "$child" ]; [ -n "$perl_pid" ]
     kill -s "${s%:*}" "$perl_pid"
-    rc=0; wait "$w" || rc=$?
-    [ "$rc" -eq "${s#*:}" ]
-    for _ in $(seq 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.1; done
-    run kill -0 "$child"; [ "$status" -ne 0 ]
+    wait "$w"
+    [ "$(cat "$BATS_TEST_TMPDIR/out")" = "next ${s#*:}" ]
+    gone "$child"
   done
+}
+
+@test "fortkeep_timeout leaves alone a signal the caller started with ignored" {
+  P="$BATS_TEST_TMPDIR/pid"
+  timed_script "$P" 0 IGNORE "HUP INT" >/dev/null & w=$!
+  for _ in $(seq 50); do [ -s "$P" ] && break; sleep 0.1; done
+  child="$(cat "$P")"; perl_pid="$(pgrep -P "$w" perl)"
+  kill -s HUP "$perl_pid"; kill -s INT "$perl_pid"; sleep 0.5
+  kill -0 "$perl_pid"; kill -0 "$child"
+  kill -s TERM "$perl_pid"; wait "$w" || :
+  gone "$child"
+}
+
+@test "a script running fortkeep_timeout stops at Ctrl-C, as it would without it" {
+  P="$BATS_TEST_TMPDIR/pid"; O="$BATS_TEST_TMPDIR/out"
+  timed_script "$P" 1 DEFAULT INT > "$O" & w=$!
+  for _ in $(seq 50); do [ -s "$P" ] && break; sleep 0.1; done
+  child="$(cat "$P")"; [ -n "$child" ]
+  kill -s INT -- "-$w"
+  rc=0; wait "$w" || rc=$?
+  [ "$rc" -eq 130 ]
+  [ ! -s "$O" ]
+  gone "$child"
 }
 
 @test "fortkeep_timeout passes through a normal exit code" {
