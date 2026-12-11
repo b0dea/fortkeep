@@ -276,6 +276,7 @@ refused() { run "$@"; [ "$status" -eq 2 ] || { echo "allowed: $*"; return 1; }; 
 $(perl -ne 'while (/`([^`]+)`/g) { my $c = $1; print "$c\n" if $c =~ m{^(?:checks|summary|fixes)/\S+\.sh(?:\s|$)} || $c =~ /^(?:jq|id|cat|git|ls|grep|sed|awk|head|bash|sh|perl|python3|curl|codex|claude|opencode|sudo|make)\s/ }' \
   "$REPO"/.agents/skills/*/SKILL.md \
   | sed -e 's/<ID>/BL-RC-01/g' -e 's#"<path>"#"~/Documents/Private"#g' -e 's/"<[^>]*>"/"tls-proxy"/g' \
+        -e 's/<pid>/4242/g' -e 's/<label>/com.example.agent/g' -e 's/<days>/7/g' \
         -e 's/<path>/reports\/latest\/results.json/g' -e 's/yes|no/yes/g' -e 's/apply|undo|accept/apply/g' -e 's/apply|undo/apply/g')
 EOF
   [ "$n" -ge 10 ]
@@ -295,6 +296,19 @@ EOF
     refused sh_ "$c"
   done
   refused sh_ 'checks/scan.sh "~/dev/app"' "$BATS_TEST_TMPDIR"
+}
+@test "checks/inspect.sh runs one kind with a value of the right shape, in its one spelling, and nothing else" {
+  for c in 'checks/inspect.sh process 4242' 'checks/inspect.sh file "~/Downloads/a b.dmg"' 'checks/inspect.sh file /Applications/Zoom.app' \
+    'checks/inspect.sh launch com.example.agent' 'checks/inspect.sh launch "~/Library/LaunchAgents/com.example.agent.plist"' \
+    'checks/inspect.sh listeners' 'checks/inspect.sh recent' 'checks/inspect.sh recent 7'; do
+    allowed sh_ "$c"
+  done
+  for c in 'checks/inspect.sh process 12a' 'checks/inspect.sh process 0' 'checks/inspect.sh process $$' 'checks/inspect.sh process 1 2' \
+    'checks/inspect.sh file Downloads/a' 'checks/inspect.sh file ~/Downloads/a' 'checks/inspect.sh launch "com.x;ls"' \
+    'checks/inspect.sh launch -x' 'checks/inspect.sh recent 365' 'checks/inspect.sh recent 0' 'checks/inspect.sh kill 4242' \
+    'checks/inspect.sh' 'checks/inspect.sh listeners | cat' './checks/inspect.sh listeners' 'checks/inspect.sh file "~/Documents/Société"'; do
+    refused sh_ "$c"
+  done
 }
 @test "checks/show.sh reads files under a dot folder in the repo, but never .git, the approval tokens or private-paths" {
   allowed sh_ 'checks/show.sh .agents/skills/fix/SKILL.md'

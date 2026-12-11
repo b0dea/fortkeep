@@ -191,6 +191,16 @@ good_managed() {
   root_stat; good_managed
   chk BL-AI-04; [ "$(field status)" = PASS ]
 }
+@test "BL-AI-04 a managed hook that lets the call through when the hook itself fails → FAIL" {
+  root_stat; good_managed
+  jq 'del(.hooks.PreToolUse[0].hooks[0].onFailure)' "$(managed)" > "$BATS_TEST_TMPDIR/m"; mv "$BATS_TEST_TMPDIR/m" "$(managed)"
+  chk BL-AI-04; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"(agent-guard.sh)"*onFailure* ]]
+}
+@test "BL-AI-04 a hook group it can't read beside one for file edits → never PASS" {
+  root_stat; good_managed
+  jq '.hooks.PreToolUse = [.hooks.PreToolUse[0], {matcher: "Write", hooks: "x"}]' "$(managed)" > "$BATS_TEST_TMPDIR/m"; mv "$BATS_TEST_TMPDIR/m" "$(managed)"
+  chk BL-AI-04; [ "$(field status)" = ERROR ]
+}
 @test "BL-AI-04 a hook command of bash plus a quoted root-owned guard path → PASS" {
   root_stat; good_managed
   g="$FORTKEEP_SYSROOT/usr/local/lib/safe-chain-agent/agent-guard.sh"
@@ -384,11 +394,17 @@ good_managed() {
   echo '{}' > "$C1/settings.json"
   chk BL-AI-02; [ "$(field status)" = PASS ]
 }
-@test "BL-AI-03 the PATH file BL-SC-02 installs must be protected when it exists" {
+@test "BL-AI-03 the PATH file BL-SC-02 installs and the weekly redaction opt-in must be protected when they exist" {
   jq -n '{permissions:{deny:["Edit(/settings.json)"]}}' > "$C1/settings.json"
   chk BL-AI-03; [ "$(field status)" = PASS ]
   mkdir -p "$HOME/.config/fortkeep"; touch "$HOME/.config/fortkeep/path-front.sh"
   chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/path-front.sh"* ]]
+  rm "$HOME/.config/fortkeep/path-front.sh"; touch "$HOME/.config/fortkeep/notify"   # the weekly check's notify program too
+  chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/notify"* ]]
+  rm "$HOME/.config/fortkeep/notify"; touch "$HOME/.config/fortkeep/transcript-scrub-weekly"   # the weekly redaction opt-in too
+  chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/transcript-scrub-weekly"* ]]
+  rm "$HOME/.config/fortkeep/transcript-scrub-weekly"; touch "$HOME/.config/fortkeep/weekly-update-also"   # and the update job's opt-in
+  chk BL-AI-03; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"~/.config/fortkeep/weekly-update-also"* ]]
   jq -n '{permissions:{deny:["Edit(/settings.json)", "Edit(~/.config/fortkeep/**)"]}}' > "$C1/settings.json"
   chk BL-AI-03; [ "$(field status)" = PASS ]
 }

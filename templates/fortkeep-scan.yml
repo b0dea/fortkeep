@@ -2,7 +2,7 @@ name: fortkeep-scan
 
 # Made by `fortkeep ci-template` from fortkeep {{TAG}}. It fails any push or pull request that fortkeep's repo
 # scanner flags: the PolinRider / BeaverTail loader, a poisoned config or task file, a git hook that fetches code, or
-# commits with forged dates or names. A finding fortkeep is less sure of shows as a warning and doesn't fail it.
+# commits with a forged author name. A finding fortkeep is less sure of shows as a warning and doesn't fail it.
 #
 # It is two checkouts and a read-only scan, never an install or a build, so a poisoned branch has no build step to
 # run its payload through. The scanner comes from fortkeep {{TAG}}, pinned by its commit, never from the branch being

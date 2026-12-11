@@ -29,6 +29,12 @@ write them, with arguments fortkeep validates:
   private folder, its answer to the question naming that folder);
 - `checks/scan.sh`, which scans one folder the person names for signs of a poisoned repo: read-only, it runs nothing
   from the folder, and refuses a private folder, `/`, the home folder and the folders above it;
+- `checks/inspect.sh`, which prints facts about one process, file, launch item, the listening programs or recent
+  installs: read-only, never a file's contents, with values hidden unless they are clearly not secret. It refuses
+  the private folders, the fix backups and fortkeep's protected files (the private list, the approval tokens, `.git`),
+  checked by spelling, case, links and physical path. A file's type and hash are read only from a file whose open
+  handle macOS names as outside those, and only if it is still that same file when read. The agent may learn the
+  names, paths and hashes it prints, but has no tool that sends them off the Mac;
 - `summary/name.sh` and `summary/build.sh`;
 - `fixes/macos/<ID>.sh apply` and `undo`, which the agent asks before running. A fix is refused while the agent is in
   bypass, auto or accept-edits mode, where it would run without the person's prompt.
@@ -116,7 +122,7 @@ A fix runs only after the person answers `Apply <ID>` or `Undo <ID>`. Accepting 
 People's Macs run signed releases: version tags signed by a maintainer whose SSH key is in
 `.github/allowed_signers`. [SECURITY.md](../SECURITY.md#verifying-a-release) shows how to verify one by hand.
 
-- **What is checked.** Session start, the fix library, the weekly job and the scripts the person runs verify that the
+- **What is checked.** Session start, the fix library, the weekly jobs and the scripts the person runs verify that the
   copy is a signed release with no local changes (`checks/update.sh`, which moves the copy onto one, checks only the
   changes). That covers every tracked file (content, type and executable bit),
   the untracked and ignored files where agents load configuration (`.claude/`, `.codex/`, `.agents/`, `.opencode/`,
@@ -195,6 +201,10 @@ People's Macs run signed releases: version tags signed by a maintainer whose SSH
   whether it fetches or runs code. Only the rule it matched is printed, never its content.
 - **Private folders by spelling.** Some older callers of `fortkeep_is_private`, `fortkeep_walk` among them, compare
   paths by spelling only, so a private folder reached through another spelling of its path may be read.
+- **The inspector's signature check and an app's details** (`checks/inspect.sh file`) are read by path after the
+  private check (codesign and plutil take a path, not an open file): a file swapped in that moment for a link into a
+  private folder could have its signer, bundle id or version named. Its type and hash are never read that way. A file
+  or app program with other names (hard links) gets no type, hash or signature, since one of its names may be private.
 - **The weekly run** happens while the Mac is busy: OV-TP-02 can time out there, and BL-RC-03 can't read zsh aliases
   there.
 - **Signed releases.** No test yet covers refusing a release tag signed with a PGP key instead of an SSH key.

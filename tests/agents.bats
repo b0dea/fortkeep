@@ -25,7 +25,8 @@ scripts() {  # EVENT [MATCHER] — the hook scripts Codex runs for it, by file n
 }
 @test "claude code: one guard sees every tool, so a tool with no guard is refused in a person's session" {
   S="$REPO/.claude/settings.json"
-  [ "$(jq -c '[.hooks.PreToolUse[] | {matcher, c: [.hooks[].command]}]' "$S")" = '[{"matcher":"*","c":["\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh"]}]' ]
+  # onFailure block: without it Claude Code lets the call through when the guard is missing, breaks or runs out of time
+  [ "$(jq -c '[.hooks.PreToolUse[] | {matcher, c: [.hooks[] | [.command, .onFailure]]}]' "$S")" = '[{"matcher":"*","c":[["\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh","block"]]}]' ]
   [ "$(jq -r '.hooks.PostToolUse[] | select(.matcher == "AskUserQuestion") | .hooks[].command' "$S")" = '"$CLAUDE_PROJECT_DIR"/.claude/hooks/approval-recorder.sh' ]
 }
 @test "codex and opencode: sudo is refused and every fix script, in its one spelling, needs a confirmation" {
@@ -50,7 +51,7 @@ scripts() {  # EVENT [MATCHER] — the hook scripts Codex runs for it, by file n
     grep -qx '  internal: "true"' "$f"                          # skills.sh lists it only with INSTALL_INTERNAL_SKILLS=1
     n=$((n + 1))
   done
-  [ "$n" -eq 5 ]
+  [ "$n" -eq 6 ]
 }
 @test "AGENTS.md is the instructions; CLAUDE.md only imports it" {
   [ -f "$REPO/AGENTS.md" ] && [ ! -L "$REPO/AGENTS.md" ]

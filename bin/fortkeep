@@ -30,8 +30,9 @@ Commands
   fortkeep check [--only ID]... [--json]     check this Mac (read-only); exit 1 when something fails
   fortkeep explain ID                        the short lesson for one control
   fortkeep scan FOLDER                       is this repo safe to open? scans it, or the repos in it (read-only)
+  fortkeep inspect KIND [TARGET]             facts about a process, file, launch item, listeners or recent installs
   fortkeep agent [claude|codex|opencode]     start your coding agent here, then type /posture
-  fortkeep summary [--name NAME]             a posture summary you can share
+  fortkeep summary [--detail] [--name NAME]  a posture summary you can share, or a detailed report for you
   fortkeep update                            move to the newest signed release
   fortkeep version [--json]                  which release this is, and where
   fortkeep ci-template                       a GitHub workflow that scans every push and pull request of your repo
@@ -199,7 +200,7 @@ explain() {
 }
 
 agent() {
-  local name="${1:-}" bin="" a
+  local name="${1:-}" bin="" a modes
   case "$#:$name" in 0:|1:claude|1:codex|1:opencode) ;; *) die "usage: fortkeep agent [claude|codex|opencode]" ;; esac
   for a in ${name:-claude codex opencode}; do
     if bin="$(PATH="$FORTKEEP_USER_PATH" command -v "$a")"; then name="$a"; break; fi
@@ -212,15 +213,27 @@ agent() {
     opencode) echo "Its guard plugin loads by itself. Type /posture." ;;
   esac
   cd "$SELF" || die "could not open $SELF"
+  # Fixes are refused in a mode that skips the person's own prompt (auto, accept-edits, bypass). Where that is the
+  # person's default, start Claude Code in the mode that asks; its name changed from "default" to "manual".
+  if [ "$name" = claude ]; then
+    # The mode list runs from the option to its closing bracket; a wrapper that waits for input gets none, and 10 s.
+    modes="$(PATH="$FORTKEEP_USER_PATH" fortkeep_timeout 10 "$bin" --help 2>/dev/null </dev/null \
+      | awk '/--permission-mode/ { on = 1 } on { print } on && /\)/ { exit }')"
+    case "$modes" in
+      *'"manual"'*) PATH="$FORTKEEP_USER_PATH" exec "$bin" --permission-mode manual ;;
+      *'"default"'*) PATH="$FORTKEEP_USER_PATH" exec "$bin" --permission-mode default ;;
+    esac
+  fi
   PATH="$FORTKEEP_USER_PATH" exec "$bin"
 }
 
 summary() {
-  local name="" def run age out
+  local name="" detail="" def run age out md pdf
   while [ $# -gt 0 ]; do
     case "$1" in
-      --name) [ $# -ge 2 ] || die "usage: fortkeep summary [--name NAME]"; name="$2"; shift 2 ;;
-      *) die "usage: fortkeep summary [--name NAME]" ;;
+      --name) [ $# -ge 2 ] || die "usage: fortkeep summary [--detail] [--name NAME]"; name="$2"; shift 2 ;;
+      --detail) detail=1; shift ;;
+      *) die "usage: fortkeep summary [--detail] [--name NAME]" ;;
     esac
   done
   [ -f "$LATEST" ] || die "no results yet: run fortkeep check first"
@@ -237,10 +250,18 @@ summary() {
     name="${name:-$def}"
     [ -n "$name" ] || die "no name given"
   fi
-  out="$("$SELF/summary/build.sh" --name "$name")" || exit
-  echo "$out"
-  echo "${out%/*}/posture-summary.html is the same summary as a page: open it in your browser."
-  echo "It is self-reported, and the reasons are your own words: read them before you share it."
+  # build.sh prints the .md's path, then the PDF's when it made one; when it couldn't, it has said why.
+  out="$("$SELF/summary/build.sh" ${detail:+--detail} --name "$name")" || exit
+  { IFS= read -r md; IFS= read -r pdf; } <<<"$out"
+  echo "$md"
+  echo "${md%.md}.html is the same as a page: open it in your browser."
+  [ -z "$pdf" ] || echo "$pdf is the same as a PDF."
+  if [ -n "$detail" ]; then
+    echo "It holds file names and paths from this Mac: keep it to yourself and people you trust."
+  else
+    echo "It is self-reported, and the reasons are your own words: read them before you share it."
+  fi
+  [ -n "$pdf" ] || echo "No PDF was made: why, and how to get one, is above."
 }
 
 version() {
@@ -333,6 +354,7 @@ case "${1:-}" in
   agent) shift; agent "$@" ;;
   summary) shift; summary "$@" ;;
   scan) shift; scan "$@" ;;
+  inspect) shift; exec "$SELF/checks/inspect.sh" "$@" ;;
   update) shift; exec "$SELF/checks/update.sh" "$@" ;;
   version) shift; version "$@" ;;
   ci-template) shift; ci_template "$@" ;;

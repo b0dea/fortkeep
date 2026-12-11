@@ -292,6 +292,13 @@ EOF
   [[ "$output" == *"ran claude in $T with 0 args"* ]]
 }
 
+@test "agent starts Claude Code in the mode that asks before each change, by the name this version gives it" {
+  for m in manual default; do
+    stub claude "if [ \"\$1\" = --help ]; then printf '  --permission-mode <mode>  Permission mode\\n     (choices: \"acceptEdits\", \"auto\",\\n     \"$m\", \"plan\")\\n'; else echo \"ran claude with \$*\"; fi"
+    run D agent claude; [ "$status" -eq 0 ]; [[ "$output" == *"ran claude with --permission-mode $m"* ]]
+  done
+}
+
 @test "agent with no name starts the first agent installed, and refuses when none is" {
   stub opencode 'echo "ran opencode in $PWD"'
   PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin" run D agent
@@ -312,6 +319,16 @@ EOF
   [ -f "$FORTKEEP_REPORTS/latest/posture-summary.md" ]
   grep -q "Test Person" "$FORTKEEP_REPORTS/latest/posture-summary.md"
   [[ "$output" == *posture-summary.html* ]]
+  [ "${lines[${#lines[@]}-1]}" = "No PDF was made: why, and how to get one, is above." ]
+  # With a browser that prints: the PDF's line, and no "No PDF" line at the end
+  c="$FORTKEEP_SYSROOT/Applications/Google Chrome.app/Contents/MacOS"; mkdir -p "$c"
+  printf '#!/bin/bash\nfor a; do case "$a" in --print-to-pdf=*) printf "%%%%PDF-1.4\\n%%%%%%%%EOF\\n" > "${a#*=}" ;; esac; done\n' > "$c/Google Chrome"
+  chmod +x "$c/Google Chrome"
+  run D summary --detail --name "Test Person"
+  [ "$status" -eq 0 ]
+  [ -f "$FORTKEEP_REPORTS/latest/posture-report.md" ]
+  [[ "$output" == *posture-report.html*"posture-report.pdf is the same as a PDF."*"people you trust"* ]]
+  [ "${lines[${#lines[@]}-1]}" = "It holds file names and paths from this Mac: keep it to yourself and people you trust." ]
   run D summary </dev/null
   [ "$status" -eq 2 ]; [[ "$output" == *"--name"* ]]
 }

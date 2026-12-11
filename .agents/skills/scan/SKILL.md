@@ -47,3 +47,5 @@ metadata:
 
 Work from the finding lines alone: the project's files are outside what you may read, and a flagged file stays
 unopened, unrun and undecoded.
+To look closer at a flagged file (when it appeared, whether it is signed, where it was downloaded from), use
+`/investigate`: it reads facts about the file, never its contents.

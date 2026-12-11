@@ -564,6 +564,21 @@
     "teach": "teach/BL-SE-09.md"
   },
   {
+    "id": "BL-SE-10",
+    "title": "AI-agent transcripts hold no secrets in the clear",
+    "layer": "baseline",
+    "level": "NICE",
+    "source": "§6",
+    "check": "checks/macos/BL-SE-10.sh",
+    "fix": "fixes/macos/BL-SE-10.sh",
+    "fix_needs_admin": false,
+    "risk": "medium",
+    "alternatives": [],
+    "teach": "teach/BL-SE-10.md",
+    "timeout": 200,
+    "fix_note": "Apply redacts the secrets it finds in agent transcripts now and turns on weekly redaction. Nothing it redacts is backed up, since a backup would keep the secrets, so redaction can't be undone: undo only turns weekly redaction off."
+  },
+  {
     "id": "BL-SN-01",
     "title": "Security scanners installed",
     "layer": "baseline",
@@ -706,7 +721,7 @@
     "level": "SHOULD",
     "source": "§10",
     "check": "checks/macos/BL-AU-01.sh",
-    "fix": null,
+    "fix": "fixes/macos/BL-AU-01.sh",
     "fix_needs_admin": false,
     "risk": "low",
     "alternatives": [],

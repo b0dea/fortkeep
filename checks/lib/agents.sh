@@ -64,10 +64,13 @@ fortkeep_claude_states() {  # global state files that exist: ~/.claude.json and 
 
 fortkeep_managed_settings() { fortkeep_path "/Library/Application Support/ClaudeCode/managed-settings.json"; }
 
-fortkeep_tool_hooks() {  # SETTINGS_FILE TOOL — commands of the PreToolUse hooks that apply to TOOL
-  jq -r --arg t "$2" '.hooks.PreToolUse // [] | .[]
+fortkeep_tool_hooks() {  # SETTINGS_FILE TOOL [open] — commands of the PreToolUse hooks that apply to TOOL
+  # With "open": only the hooks without "onFailure": "block". Claude Code lets the call go ahead when such a hook
+  # can't start, stops with an error or runs out of time (https://code.claude.com/docs/en/hooks).
+  jq -r --arg t "$2" --arg o "${3:-}" '.hooks.PreToolUse // [] | .[]
     | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
-    | .hooks // [] | .[] | select(.type == "command") | .command | strings' "$1" 2>/dev/null
+    | .hooks // [] | .[] | select(.type == "command") | select($o == "" or .onFailure != "block")
+    | .command | strings' "$1" 2>/dev/null
 }
 
 fortkeep_bash_hooks() { fortkeep_tool_hooks "$1" Bash; }  # SETTINGS_FILE

@@ -1,6 +1,6 @@
 #!/bin/bash -p
 # Scans one folder the person names for signs of a poisoned repo, before they open, install, build or run it: the
-# folder's own repo and every git repo under it (at most four levels down, not in hidden folders or node_modules).
+# folder's own repo and every git repo under it (up to 11 levels down, not in hidden folders or node_modules).
 # Read-only: the repo scanner's sweep (fixes/files/git-scan-new-files --sweep, as GD-RC-01 runs it) reads each repo's
 # files, tracked or not (a download's payload needn't be committed; node_modules aside), its git hooks and history.
 # Nothing from a repo runs, and a repo whose git data lives outside the folder (a worktree or submodule of a repo
@@ -62,7 +62,7 @@ while IFS= read -r -d '' g; do
   if fortkeep_private_physical "$r"; then skipped=1
   elif ! gitdir_inside "$r"; then skips="$skips$(printable "$(show "$r")")"$'\n'
   else repos+=("$r"); fi
-done < <(fortkeep_walk "$phys" -mindepth 1 -maxdepth 5 \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune \
+done < <(fortkeep_walk "$phys" -mindepth 1 -maxdepth 12 \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune \
   -o -name .git -prune -print0)
 fphys="$(printf '%s' "$phys" | fortkeep_fold)"; fdir="$(printf '%s' "$dir" | fortkeep_fold)"
 while IFS= read -r p; do

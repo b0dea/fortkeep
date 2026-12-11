@@ -12,7 +12,7 @@ not_key() {  # FILE — true for a readable .pem or .key with no private key in 
   [ $? -eq 1 ]  # 2, unreadable, still counts: it could hold one
 }
 envs() { fortkeep_walk "$1" -maxdepth 1 -type f \( -name .env -o -name '.env.*' \) ! -name '*.example' ! -name '*.sample'; }
-found=""; unread=""; asked=""; nu=0; skipped=""
+found=""; unread=""; asked=""; closed=""; nu=0; skipped=""
 for spec in "$HOME|1" "$HOME/Downloads|4" "$HOME/Desktop|4" "$HOME/Documents|4"; do
   d="${spec%|*}"; n="${spec#*|}"
   [ -d "$d" ] || continue
@@ -23,7 +23,7 @@ for spec in "$HOME|1" "$HOME/Downloads|4" "$HOME/Desktop|4" "$HOME/Documents|4";
   case "$rc" in
     0) ;;
     142) asked="$asked $(fortkeep_tilde "$d")"; nu=$((nu + 1)); continue ;;
-    *) unread="$unread $(fortkeep_tilde "$d")"; nu=$((nu + 1)); continue ;;
+    *) unread="$unread $(fortkeep_tilde "$d")"; nu=$((nu + 1)); fortkeep_kept_out_of "$d" || closed=1; continue ;;
   esac
   found="$found$(keys "$d" "$n")"$'\n'
   case "$d" in "$HOME"|"$HOME/Downloads"|"$HOME/Desktop") found="$found$(envs "$d")"$'\n' ;; esac
@@ -33,6 +33,7 @@ list="$(printf '%s\n' "$found" | sed '/^$/d' | sort -u | while IFS= read -r f; d
 n="$(printf '%s' "$list" | grep -c .)"
 if [ "$n" -gt 0 ]; then
   fortkeep_result "$ID" FAIL "$n key or secret file(s) in ~, ~/Downloads, ~/Desktop or ~/Documents" \
-    "$(printf '%s\n' "$list" | head -10 | while IFS= read -r f; do fortkeep_tilde "$f"; done | paste -sd, - | sed 's/,/, /g')$why$skipped"
+    "$(printf '%s\n' "$list" | head -10 | while IFS= read -r f; do fortkeep_tilde "$f"; done | paste -sd, - | sed 's/,/, /g')$why$skipped" | fortkeep_flag "${why:+partial}"
+elif [ -n "$unread" ] && [ -z "$asked$closed" ]; then fortkeep_kept_out "$ID" "Could not read $nu folder(s)" "${why#. }$skipped"
 elif [ -n "$why" ]; then fortkeep_result "$ID" ERROR "Could not read $nu folder(s)" "${why#. }$skipped"
 else fortkeep_result "$ID" PASS "No key or secret files in the folders searched" "${skipped# }"; fi

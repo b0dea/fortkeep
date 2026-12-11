@@ -1,0 +1,19 @@
+# This Mac's own files and launch jobs, which the deep guard keeps agents from changing on top of its built-in list.
+# Install it as /usr/local/lib/safe-chain-agent/protect.local (root-owned, so an agent can't edit it) or as
+# ~/.config/fortkeep/guard.local. A line the guard can't read makes it refuse every command until the file is fixed.
+#
+# Two kinds of line, one per line; text after # is a comment:
+#   a path or glob that starts with / or ~/   a file or folder agents must not write, move or delete
+#   label <prefix>                            launchd jobs whose label starts with it: agents may not stop,
+#                                             unload or change them (the prefix needs at least two dots)
+# A path that covers the whole home folder or / is refused: name the files to protect.
+
+# Scripts your own scheduled jobs run
+~/.local/bin/my-backup.sh
+~/.local/bin/my-health-check*
+
+# A settings file one of them reads
+~/.config/my-alerts/settings.env
+
+# Your launch jobs
+label com.example.

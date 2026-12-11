@@ -22,6 +22,10 @@ loader() {  # DIR — a postinstall script that pipes a download into a shell
   [[ "$output" == *"HIGH  ~/Downloads/task/web  package.json  lifecycle script postinstall looks like a loader: download piped into a shell"* ]]
   [[ "${lines[${#lines[@]}-1]}" == "Verdict: HIGH. 1 sign(s) of a poisoned repo in 1 of 2 repo(s)."*"/if-red"* ]]
 }
+@test "a repo nested in another, seven folders down, is scanned as a repo of its own" {
+  repo "$HOME/x/outer"; repo "$HOME/x/outer/cmp/group/a/b/c/inner"; loader "$HOME/x/outer/cmp/group/a/b/c/inner"
+  run "$REPO/checks/scan.sh" "$HOME/x"; [ "$status" -eq 1 ]; [[ "$output" == *"outer/cmp/group/a/b/c/inner"*"package.json"* ]]
+}
 @test "only lower-confidence findings are WARN lines and exit 3" {
   repo "$HOME/dev/app"; mkdir -p "$HOME/dev/app/.vscode"
   printf '{"tasks":[{"runOptions":{"runOn":"folderOpen"},"command":"echo hi"}]}' > "$HOME/dev/app/.vscode/tasks.json"; commit "$HOME/dev/app"

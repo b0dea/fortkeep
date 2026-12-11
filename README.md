@@ -27,7 +27,8 @@
 - **It explains.** Your coding agent ([Claude Code](https://code.claude.com/docs),
   [Codex](https://developers.openai.com/codex) or [OpenCode](https://opencode.ai)) goes through the results with you
   in plain words, most important first.
-- **It fixes, one change at a time.** Each fix runs only after you approve it, with a backup and an undo.
+- **It fixes, one change at a time.** Each fix runs only after you approve it, with a backup and an undo;
+  the one that redacts secrets keeps no copy of them, and says so before you approve it.
 
 It is not an antivirus, not device management and not a sandbox. The image above is sample output from a test
 fixture: real control titles and layout, with a short list. A real run checks every control and takes minutes.
@@ -104,8 +105,9 @@ Then type:
 | `/posture` | First time: asks about teach mode, the set-ups that apply and any private folders. Then runs the check and explains the results. |
 | `/fix` | Works through the failures one at a time ("Fix 2 of 5"), each only after your answer, and checks again: `✗ FAIL → ✓ PASS`. Also undoes a fix. |
 | `/scan` | Before you open or install a repo: scans it, or the repos in one folder, for signs it is poisoned. Reads only. |
-| `/summary` | A posture summary you can share: each control's title, level and result, and your reason for any you kept. No file paths or evidence. |
+| `/summary` | A posture summary you can share: each control's title, level and result, and your reason for any you kept. No file paths or evidence. Also a PDF when Google Chrome is installed (in any browser: open the page, File → Print → Save as PDF), and a detailed report for you or your IT with what each check found. |
 | `/if-red` | What to do when a check finds something that looks like real malware. |
+| `/investigate` | Looks closer at one thing you don't recognise (a process, app, file, launch item or listener) and says whether it looks expected, with the facts behind it. Reads only. |
 
 Each agent loads the same instructions, skills and guard scripts; only the wiring differs
 ([docs/agents.md](docs/agents.md)):
@@ -124,7 +126,9 @@ unless you changed it yourself.
 
 - **The checks only read.** They report how the Mac is set up and change nothing.
 - **Every change needs your answer.** A fix runs only after you answer `Apply <ID>` for that one change. It keeps a
-  backup, has an undo, and is logged in `reports/change-log.md`.
+  backup, has an undo, and is logged in `reports/change-log.md`. The one exception is redacting secrets from agent
+  transcripts (BL-SE-10): a backup would keep them, so that redaction has none and can't be undone, and its question
+  says so.
 - **It never runs `sudo`.** Admin steps are commands you type yourself in the Terminal app, each ending with
   `sudo -k`.
 - **The agent's session is allow-listed.** In the fortkeep folder the agent may run only fortkeep's own scripts and
@@ -149,6 +153,8 @@ Results stay on your Mac. There is no telemetry, and nothing is uploaded. The fe
 - the Safe Chain checks run Safe Chain's own self-test, and ask npm, through Safe Chain, for its harmless test
   package;
 - the weekly check, if you turn it on, runs `brew update` and `brew vulns`.
+- the weekly update job, if you turn it on, upgrades Homebrew formulae and nuclei's templates and asks Apple for the
+  list of macOS updates; your Homebrew casks, uv tools and global npm packages too, if you turn those on as well.
 
 [docs/what-fortkeep-touches.md](docs/what-fortkeep-touches.md) lists every path fortkeep reads and writes, every network
 use, and the macOS privacy prompts a first run may show.
@@ -188,9 +194,10 @@ fortkeep                                   a menu in a terminal; otherwise the h
 fortkeep check [--only ID]... [--json]     check this Mac (read-only); exit 1 when something fails
 fortkeep explain ID                        the short lesson for one control
 fortkeep scan FOLDER                       is this repo safe to open? scans it, or the repos in it (read-only)
+fortkeep inspect KIND [TARGET]             facts about a process, file, launch item, listeners or recent installs
 fortkeep ci-template                       a GitHub workflow that runs the same scan on every push and pull request
 fortkeep agent [claude|codex|opencode]     start your coding agent here, then type /posture
-fortkeep summary [--name NAME]             a posture summary you can share
+fortkeep summary [--detail] [--name NAME]  a posture summary you can share, or a detailed report for you
 fortkeep update                            move to the newest signed release
 fortkeep version [--json]                  which release this is, and where
 fortkeep accept ID "reason" | --remove ID  keep a failed control as it is, with your reason
@@ -204,9 +211,12 @@ fortkeep uninstall                         remove fortkeep's state, once its fix
 - **`scan`** reads the repo's files (tracked or not, except node_modules), git hooks and history, and runs nothing
   from them. It exits 0 clean, 1 signs of a poisoned repo, 2 refused, 3 only lower-confidence findings, 4 not
   everything was scanned. A clean scan is not proof a project is safe.
+- **`inspect`** prints facts about one `process PID`, `file PATH` or `launch LABEL`, or about the `listeners` and
+  `recent` additions, never a file's contents; a private folder is refused. `/investigate` builds on it.
 - **`accept`, `private` and `baseline`** are yours to type: the agent can't remove a private folder or accept a
   baseline.
-- **`summary`** is self-reported: anyone with your account could edit it before sharing.
+- **`summary`** is self-reported: anyone with your account could edit it before sharing. `--detail` adds
+  what each check found, file names and paths included: keep that report to yourself and people you trust.
 - **`update`** takes only signed releases; use it instead of `git pull`.
 - **`ci-template`** prints the workflow: `fortkeep ci-template > .github/workflows/fortkeep-scan.yml` in your repo.
   It runs fortkeep's scanner, pinned to this release, so the workflow itself holds no malware markers.

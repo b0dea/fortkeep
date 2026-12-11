@@ -3,6 +3,77 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **After you update, two things to do once.** Type `fortkeep update` a second time: the update that brings this
+  release still runs the old updater, and the second run refreshes the installed scan hook. Then repeat the steps of
+  the BL-AI-04 lesson (they need your admin password): the root-owned guard check fails until your managed settings
+  carry the new `"onFailure": "block"` setting, which needs Claude Code 2.1.295 or later.
+- **The weekly repo sweep finds repos nested inside another.** It looked four folders deep, so submodules, vendored
+  clones and the checkouts of a test harness were never swept. The weekly check, `fortkeep check` typed in the
+  Terminal app and `fortkeep scan` now look eleven deep; a check your agent runs keeps the old depth, to stay quick.
+- **The repo sweep reads ignored files that run when a repo is opened.** An editor task, an agent config or a hook
+  that git doesn't track (`.vscode` and `.claude` are often ignored) was never read. A known loader or worm marker
+  in one fails the check; anything else is listed as a lower-confidence finding, since such a file is usually your
+  own. Build output and other ignored files are still left out.
+- **The weekly sweep reads larger repos in full.** A repo over 5000 files had only its config, hook and agent files
+  read. The weekly job, and a check typed in the Terminal app, now read repos of up to 20000 files in full.
+- **A commit dated before it was authored is a warning, not an alarm.** Long-lived projects carry a few such
+  commits from clocks that were set wrong, so the repo sweep reported an urgent "forged dates" finding on a clean
+  clone of one. It now lists them as a lower-confidence finding.
+- **An update keeps the installed scan hook current.** `fortkeep update` now replaces the scanner in `~/.local/bin`
+  (and the PATH snippet) with the new release's copy, when it is still exactly as the fix installed it. Before, the
+  scan-hook check failed after every update until you applied its fix again. The update that brings this release
+  still runs the old updater: type `fortkeep update` once more to refresh the scanner now.
+- **`fortkeep agent` starts Claude Code in the mode that asks before each change.** Fixes are refused in auto,
+  accept-edits and bypass modes, so where one of those is your default, `/fix` could apply nothing until you
+  switched modes by hand.
+- **The weekly check no longer reports five checks as unreadable every week.** macOS keeps a background job out of
+  Desktop, Documents, Downloads and the browsers' data. For the browser profile checks and the key-file check, the
+  weekly job now keeps the answer of the last review that could read them, with its date, for 35 days. Its repo
+  sweep covers the folders it can read and names the ones it couldn't; your next review sweeps those too (one your agent runs looks four folders deep there,
+  `fortkeep check` in the Terminal app eleven).
+- **The weekly check can send its review on, by mail or chat.** Put a program of your own at
+  `~/.config/fortkeep/notify`: each week that something fails and isn't accepted, it gets the list as text, new
+  ones first. Accept a control you mean to keep (`fortkeep accept ID "reason"`) and it stops coming. See
+  `docs/notify.md`. BL-AI-03 now asks that agents be denied edits to that program, as for the PATH file.
+- **A guard that breaks now blocks.** Claude Code lets a command go ahead when a pre-command hook is missing, stops
+  with an error or runs out of time, unless the hook says `"onFailure": "block"`. The managed settings fortkeep
+  installs and the guard in fortkeep's own folder now say so, and the root-owned guard check (BL-AI-04) fails until
+  yours do: repeat its lesson's steps once after updating. Needs Claude Code 2.1.295 or later.
+- **The weekly update job can be installed for you.** A weekly update job (BL-AU-01) used to mean writing a script and a
+  LaunchAgent by hand. Now the agent can install one: every Monday it upgrades Homebrew formulae and nuclei's templates and
+  lists macOS updates. Homebrew casks, uv tools and global npm packages are upgraded only if you turn them on, uv and
+  npm only through Safe Chain with your package-age gate. A step that fails, or a formula still outdated afterwards, is named in a
+  notification and in the next review. A job of your own still counts.
+- **The posture summary comes as a PDF too.** When Google Chrome is installed, `/summary` and `fortkeep summary`
+  also print it to a PDF, with the browser hidden and a throwaway profile, sending nothing. Without it, they say how
+  to save the page as a PDF from any browser (File → Print → Save as PDF). The summary now opens with the same score
+  as the Terminal ("43 of 58 met · 7 to fix"), and gives the check time as a date.
+- **A detailed report for you or your IT.** `fortkeep summary --detail`, or `/summary` when you ask for it, adds what
+  each check found for every item not met, and whether fortkeep fixes it, it needs an admin step or you follow a
+  lesson. It holds file names and paths from your Mac, so it is for you and people you trust, not for sharing.
+- **A new optional control looks for secrets left in coding agents' transcripts** (BL-SE-10, NICE). When a command
+  prints a `.env` file or a token, coding agents keep it in their session files for good. The check counts values
+  that look like secrets in Claude Code's, Claude Desktop's and Codex's sessions, per folder and per kind, and never
+  shows one. Its fix replaces them with `[REDACTED]` and, with your yes, does so again before each weekly review.
+  Nothing it redacts is backed up, since a backup would keep the secrets, so it can't be undone; undo only turns the
+  weekly redaction off. Revoke any secret it finds: it was readable until then. Once the weekly redaction or the
+  update job's extra steps are turned on, BL-AI-03 asks that agents be denied edits to `~/.config/fortkeep`, as for
+  the notify program.
+- **New skill: `/investigate`.** When something looks odd, such as a process, app or launch item you don't recognise,
+  a new item since your baseline, or a lower-confidence finding, the agent can now look closer, one step at a time,
+  and tell you whether it looks expected, with the facts behind its verdict. It only reads: it never stops, removes
+  or uploads anything, never opens a file's contents, and hides values in command lines unless they are clearly
+  not secret.
+- **New command: `fortkeep inspect`.** The same facts in the Terminal: a process, a file or app (signature, SHA-256,
+  which app downloaded it and from where), a launch item, every program listening for connections, or what was
+  installed lately.
+- **An optional deeper agent guard.** `templates/deep-guard.py` runs beside the template guard for people who
+  let agents run without asking: it reads the scripts a command runs or writes, follows more ways around the Safe
+  Chain shims, keeps keychain and varlock secrets out of the agent's context, and protects git config, launch agents
+  and your own files from a local list. See `docs/deep-guard.md`.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed

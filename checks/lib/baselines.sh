@@ -10,6 +10,12 @@ fortkeep_plain_store() {  # DIR [FILE...] — true when DIR is absent or a real 
   [ ! -L "$d" ] && { [ ! -e "$d" ] || [ -d "$d" ]; } || return 1
   for f in "$@"; do [ ! -L "$d/$f" ] && { [ ! -e "$d/$f" ] || [ -f "$d/$f" ]; } || return 1; done
 }
+# A file that makes something run unattended (the notify program, the update job's opt-in, the weekly redaction
+# opt-in) counts only when the person alone can have put it there.
+fortkeep_own_file() {  # FILE — true when it is a plain file of the person's own, not a link, that only they can write, in a folder the same
+  fortkeep_plain_store "${1%/*}" "${1##*/}" && [ -f "$1" ] && [ -O "$1" ] && [ -O "${1%/*}" ] \
+    && [ -z "$(find "$1" "${1%/*}" -prune -perm +022 2>/dev/null)" ]
+}
 
 fortkeep_baseline_safe() {  # true when the baseline folder and its parent are absent or real folders, and each baseline absent or a plain file
   local d; d="$(fortkeep_baseline_dir)"
@@ -33,32 +39,34 @@ fortkeep_baseline_new() {  # BASEFILE CURRENT — the lines of CURRENT that BASE
 
 fortkeep_knockknock_paths() { jq -r '[.. | objects | .path? | strings] | unique[]' "$1" 2>/dev/null; }  # SCAN_JSON — every item's path, once
 
-# fortkeep_listen_sockets — "ADDRESS<TAB>PORT<TAB>PROGRAM" per TCP socket listening on an address other than loopback
-# (127.*, ::1, anything on lo0). netstat -anv lists every process's sockets without root (lsof only your own), each
-# with its process:pid, or (macOS before 15, and 15.8 again) only a pid column, named from ps, which also lists every
-# process without root. With neither column it returns non-zero.
+# fortkeep_listen_sockets [all] — "ADDRESS<TAB>PORT<TAB>PROGRAM<TAB>PID" per TCP socket listening on an address other
+# than loopback (127.*, ::1, anything on lo0); with all, on loopback too. netstat -anv lists every process's sockets
+# without root (lsof only your own), each with its process:pid, or (macOS before 15, and 15.8 again) only a pid column,
+# named from ps, which also lists every process without root. With neither column it returns non-zero. PID is empty
+# when netstat names none.
 fortkeep_listen_sockets() {
-  local out ps=""
+  local out ps="" all="${1:-}"
   out="$(netstat -anv -p tcp 2>/dev/null)" || return 1
   case " $(printf '%s\n' "$out" | grep '^Proto' | tr -s ' \t' '  ') " in
     *' process:pid '*) ;;
     *' pid '*) ps="$(ps -axo pid=,ucomm= 2>/dev/null)" || return 1 ;;
     *) return 1 ;;
   esac
-  printf '%s\n' "$out" | FORTKEEP_PS="$ps" /usr/bin/perl -ne '
+  printf '%s\n' "$out" | FORTKEEP_PS="$ps" FORTKEEP_ALL="$all" /usr/bin/perl -ne '
     BEGIN { our %n = map { /^\s*(\d+)\s+(.*?)\s*$/ ? ($1, $2) : () } split /\n/, $ENV{FORTKEEP_PS} }
     our (%n, $pi);
     # The header splits "Local Address" and "Foreign Address" into two words each; a LISTEN row has one each.
     if (/^Proto/) { my @h = split; ($pi) = grep { $h[$_] eq "pid" } 0..$#h; $pi -= 2 if defined $pi; next }
     my @f = split; next unless @f > 5 && $f[0] =~ /^tcp/ && $f[5] eq "LISTEN";
     my ($addr, $port) = $f[3] =~ /^(.*)\.([^.]*)$/ or next;
-    next if $addr =~ /^127\./ || $addr eq "::1" || $addr =~ /%lo0$/;
-    my $name;
-    if (defined $pi) { $name = $n{$f[$pi]} if defined $f[$pi] && $f[$pi] =~ /^\d+$/ }
-    else { ($name) = /LISTEN(?:\s+\d+)*\s+(.+?):\d+\s/ }
+    next if $ENV{FORTKEEP_ALL} ne "all" && ($addr =~ /^127\./ || $addr eq "::1" || $addr =~ /%lo0$/);
+    my ($name, $pid) = ("", "");
+    if (defined $pi) { if (defined $f[$pi] && $f[$pi] =~ /^\d+$/) { $pid = $f[$pi]; $name = $n{$pid} } }
+    else { ($name, $pid) = /LISTEN(?:\s+\d+)*\s+(.+?):(\d+)\s/ }
     $name = "unknown" unless defined $name && length $name;
+    $pid = "" unless defined $pid;
     $name =~ s/[\x00-\x1f\x7f]//g;  # names come from the Mac being checked: no control characters (tabs included)
-    print "$addr\t$port\t$name\n";'
+    print "$addr\t$port\t$name\t$pid\n";'
 }
 
 # fortkeep_listeners — the programs listening beyond loopback, one name per line, each once. Keyed by program name, not

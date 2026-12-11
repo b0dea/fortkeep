@@ -2,10 +2,10 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Posture Summary (self-reported)</title>
+<title>{{TITLE}}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-/* layout: single reading column; summary block, then the control table */
+/* layout: single reading column; the summary card, what needs attention (detailed report only), then every control */
 :root{--bg:#f6f7f8;--surface:#fff;--fg:#1b2127;--muted:#5d6872;--line:#dde2e6;--accent:#2f5d62;
 --pass:#1e7a46;--pass-bg:#e1f3e8;--fail:#b3261e;--fail-bg:#fbe4e2;--acc:#8a5a00;--acc-bg:#fbefd2;--na:#5d6872;--na-bg:#e8ebee;
 --sans:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
@@ -21,9 +21,16 @@ dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr)
 dl div{min-width:0}
 dt{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 dd{margin:2px 0 0;overflow-wrap:anywhere}
-.tally{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:16px}
+.headline{margin:0;font-size:1.05rem;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+.headline b{color:var(--fg);font-weight:600}
+.k-urgent,.k-fail{color:var(--fail)}.k-error,.k-na{color:var(--muted)}.k-accepted{color:var(--acc)}
+.bar{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:-6px}
+.bar span{display:block;height:100%;background:var(--pass)}
+.tally{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tally b{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:500;margin-right:4px}
 .legend{color:var(--muted);font-size:.85rem;margin:0;max-width:65ch}
+.ids{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;border-top:1px solid var(--line);padding-top:14px;font-size:.75rem;color:var(--muted)}
+.ids dt{letter-spacing:.04em}.ids dd{margin:0;font-family:var(--mono);overflow-wrap:anywhere}
 .wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);padding:8px}
 table{border-collapse:collapse;width:100%;min-width:560px;color:var(--fg);font:inherit}
 th{text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:500;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -35,23 +42,58 @@ tr:last-child td{border-bottom:0}
 .pass{color:var(--pass);background:var(--pass-bg)}.fail{color:var(--fail);background:var(--fail-bg)}
 .accepted{color:var(--acc);background:var(--acc-bg)}.na,.error{color:var(--na);background:var(--na-bg)}
 h2{font-size:1.1rem;margin:0;font-weight:600}
+section{display:grid;gap:12px}
 .tog{font:inherit;font-size:.72rem;font-weight:600;letter-spacing:.04em;border:0;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .tog:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .car{width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translate(-1px,-1px);transition:transform .15s}
 .tog[aria-expanded="true"] .car{transform:rotate(-135deg) translate(-1px,-1px)}
 .why-row td{background:var(--acc-bg);color:var(--fg);overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
-.why-l{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--acc);margin-bottom:2px}
+.why-l,.lbl{display:block;font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;color:var(--acc);margin-bottom:2px}
 tr.has.open td{border-bottom-color:transparent}
 @media (prefers-reduced-motion:reduce){.car{transition:none}}
+.notice{margin:0;padding:12px 16px;border-left:4px solid var(--acc);border-radius:4px;background:var(--acc-bg);color:var(--fg);max-width:75ch}
+h3{font-size:.95rem;margin:8px 0 0;font-weight:600;display:flex;gap:10px;align-items:baseline}
+h3 small{font-size:.8rem;font-weight:400;color:var(--muted)}
+.items{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 18px}
+.item{padding:14px 0;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.item:last-child{border-bottom:0}
+.item-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.item-t{font-weight:600;flex:1 1 16em}
+.tag{font-size:.72rem;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:1px 8px;white-space:nowrap}
+.fld p{margin:0;overflow-wrap:anywhere;word-break:normal}
+.fld .lbl{color:var(--muted)}
 footer{color:var(--muted);background:var(--bg);font-size:.85rem}
+@page{size:A4;margin:16mm 15mm 18mm;
+@bottom-left{content:"{{TITLE}}";font-family:system-ui,sans-serif;font-size:8pt;color:#5d6872}
+@bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:system-ui,sans-serif;font-size:8pt;color:#5d6872}}
+/* print (the PDF): always light, no outer borders on what spans pages, headings kept with what follows them */
+@media print{
+html:root:not(.x){--bg:#fff;--surface:#fff;--fg:#1b2127;--muted:#5d6872;--line:#dde2e6;--accent:#2f5d62;
+--pass:#1e7a46;--pass-bg:#e1f3e8;--fail:#b3261e;--fail-bg:#fbe4e2;--acc:#8a5a00;--acc-bg:#fbefd2;--na:#5d6872;--na-bg:#e8ebee;color-scheme:light}
+body{padding:0;font-size:10pt}
+main,section:not(.panel){display:block}main>:not(:first-child){margin-top:18px}section:not(.panel)>:not(:first-child){margin-top:10px}
+main{max-width:none}section:not(.panel)>h3:not(:first-child){margin-top:22px}th,td{padding:7px 12px}
+.panel{break-inside:avoid}
+.wrap,.items{border:0;border-radius:0;padding:0;overflow:visible}
+table{min-width:0}
+thead{display:table-header-group}
+tr,.item{break-inside:avoid}
+tr.why-row{break-before:avoid}
+h2,h3,section>.legend{break-after:avoid}
+.pill,.bar,.bar span,.notice,.why-row td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+tr.why-row[hidden]{display:table-row}.car{display:none}}
 </style>
 <main>
-<h1>Posture summary (self-reported)</h1>
+<h1>{{TITLE}}</h1>{{NOTICE}}
 <section class="panel"><dl>{{META}}</dl>
+{{SCORE}}
 <div class="tally"><b>Result</b>{{TALLY}}</div>
-<p class="legend">PASS = met · FAIL = not met · ACCEPTED = not met, by the person&#x27;s recorded decision · NA = does not apply to this Mac · ERROR = could not be checked automatically.</p></section>
-<div class="wrap"><table><thead><tr><th>Control</th><th>Title</th><th>Level</th><th>Status</th></tr></thead><tbody>{{ROWS}}</tbody></table></div>
-<footer>This is a self-report, not proof. fortkeep&#x27;s read-only checks ran on this Mac under the person&#x27;s own account, and anyone with that account could change the results or this page before sharing it: the summary is not tamper-evident. The version, commit and controls hash above say which checks produced it. It contains no file names, paths, hostnames or secrets, apart from the reasons the person wrote for ACCEPTED items.</footer>
+<p class="legend">PASS = met · FAIL = not met · ACCEPTED = not met, by the person&#x27;s recorded decision · NA = does not apply to this Mac · ERROR = could not be checked automatically.</p>
+<dl class="ids">{{IDS}}</dl></section>
+{{DETAIL}}
+<section><h2>All controls</h2>
+<div class="wrap"><table><thead><tr><th>Control</th><th>Title</th><th>Level</th><th>Status</th></tr></thead><tbody>{{ROWS}}</tbody></table></div></section>
+<footer>This is a self-report, not proof. fortkeep&#x27;s read-only checks ran on this Mac under the person&#x27;s own account, and anyone with that account could change the results or this page before sharing it: it is not tamper-evident. The version, commit and controls hash above say which checks produced it. {{CONTAINS}}</footer>
 </main>
 <script>
 document.querySelectorAll('.tog').forEach(function(b){b.addEventListener('click',function(){var r=document.getElementById(b.getAttribute('aria-controls')),o=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',o);r.hidden=!o;b.closest('tr').classList.toggle('open',o)})});

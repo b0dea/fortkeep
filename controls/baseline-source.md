@@ -123,8 +123,9 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
   (`/opt/homebrew/bin/npm`, `.venv/bin/pip`), `PATH=` or `env -i` rewrites, `SAFE_CHAIN_*=0`,
   `--safe-chain-*` flags, `safe-chain uninstall`, registry overrides, `curl | sh`, `node file.woff2`,
   and any write to the files that enforce all of this (rc files, the hook config, the hook itself).
-  Claude Code: `hooks.PreToolUse` on `Bash` and `Write|Edit|MultiEdit` with `… || exit 2` so a broken
-  hook fails closed. Codex: `~/.codex/hooks.json` plus `~/.codex/rules/*.rules` with
+  Claude Code: `hooks.PreToolUse` on `Bash` and `Write|Edit|MultiEdit` with `"onFailure": "block"` on the
+  hook, so a hook that is missing, breaks or runs out of time refuses the call instead of letting it
+  through. Codex: `~/.codex/hooks.json` plus `~/.codex/rules/*.rules` with
   `prefix_rule(decision="forbidden")` for each real package-manager path. OpenCode: a plugin on
   `tool.execute.before`. Zed: `agent.tool_permissions.tools.terminal.always_deny`.
   The hook is pattern matching, not a sandbox; it stops an agent that slips or is talked into it.
@@ -196,7 +197,9 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
 - **SHOULD:** rotate on a schedule, not on an incident. Keys and tokens older than a year are
   probably in a backup, a transcript or a log somewhere.
 - **NICE:** AI-agent transcripts (`~/.claude/projects`, `~/.codex/sessions`, OpenCode's DB) contain
-  every secret you ever pasted. Scrub them weekly or exclude them from backups.
+  every secret a command ever printed. Exclude them from backups, and scrub them weekly: revoke what you find
+  first, as it was readable there. Not a MUST: it cleans up after a leak rather than blocking an attack, and
+  redaction rewrites transcripts for good.
 - **$ NICE:** two [YubiKeys](https://www.yubico.com/) (~$50 each) as GitHub / Google / 1Password
   second factors; passkeys where offered.
 

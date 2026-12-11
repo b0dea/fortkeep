@@ -23,22 +23,15 @@ def indent($n): (" " | repeat($n)) + .;
 # TEXT wrapped to $w, its first line after a label of $n characters (already printed) and the rest indented to it.
 def hang($n; $w): wrap([$w - $n, 20] | max) | (.[0]), (.[1:][] | indent($n));
 
-def count(f): [.[] | select(f)] | length;
-def tint($c): if $c == "bold" then bold elif $c == "red" then red elif $c == "yellow" then yellow elif $c == "cyan" then cyan
-  else gray end;
+def tint($kind): if $kind == "met" then bold elif $kind == "urgent" or $kind == "fail" then red elif $kind == "error" then yellow
+  elif $kind == "accepted" then cyan else gray end;  # a score_parts kind (results.jq) in its Terminal colour
 
-# The score: a bar, then "52 of 66 met · 3 urgent · 4 to fix ...", wrapped to $w after the bar. Met is PASS, out of
-# the controls that apply (all but NA). Urgent FAILs count as urgent, not as "to fix". The bar is at most $barw wide,
-# and gives up width (down to 10) when that keeps the text on one line.
+# The score: a bar, then score_parts (results.jq), "52 of 66 met · 3 urgent · 4 to fix ...", wrapped to $w after the
+# bar. The bar is at most $barw wide, and gives up width (down to 10) when that keeps the text on one line.
 def score($ctl; $barw; $w):
   [.[] | select(.status != "NA")] as $apply
   | ($apply | length) as $n | ($apply | count(.status == "PASS")) as $met
-  | [["\($met) of \($n) met", "bold"],
-     (count(urgent($ctl)) | select(. > 0) | ["\(.) urgent", "red"]),
-     (count(.status == "FAIL" and (urgent($ctl) | not)) | select(. > 0) | ["\(.) to fix", "red"]),
-     (count(.status == "ERROR") | select(. > 0) | ["\(.) couldn't check", "yellow"]),
-     (count(.status == "ACCEPTED") | select(. > 0) | ["\(.) accepted", "cyan"]),
-     (count(.status == "NA") | select(. > 0) | ["\(.) don't apply", "gray"])] as $parts
+  | score_parts($ctl) as $parts
   | ($w - 4 - ($parts | map(.[0]) | join(" · ") | length)) as $fit
   | (if $fit >= $barw or $fit < 10 then $barw else $fit end) as $bw
   | (if $n > 0 then ($met * $bw / $n | floor) else 0 end) as $full

@@ -5,6 +5,7 @@
 case $- in *p*) ;; *) exec /usr/bin/env -u BASH_ENV -u ENV /bin/bash -p "$0" "$@" ;; esac
 case "$0" in */*) . "${0%/*}/lib/common.sh" ;; *) . ./lib/common.sh ;; esac
 . "$FORTKEEP_LIB_DIR/apps.sh"
+. "$FORTKEEP_LIB_DIR/baselines.sh"
 fortkeep_clean_start "$0" "$@"
 export FORTKEEP_USER_PATH
 CONTROLS="${FORTKEEP_CONTROLS:-$FORTKEEP_REPO/controls/controls.json}"
@@ -65,6 +66,37 @@ if [ -n "$ONLY" ]; then
     || { echo "run a full review first: checks/run.sh" >&2; exit 2; }
 fi
 
+# The weekly job runs in the background, where macOS keeps it out of folders a terminal may read (Desktop, Documents,
+# Downloads, the browsers' data). For a check that says so (an ERROR marked kept_out), the last answer a review could
+# read stands, with its date, for 35 days; after that the ERROR goes out, asking for a review from a terminal.
+# Every run keeps its answers for that, beside the accepted baselines, where every agent guard refuses writes: an
+# answer that stands for weeks mustn't be forgeable. Never read or written through a symlink. An answer counts only
+# for the check that gave it: after an update that changes the check, it is no longer used.
+KEEP_DAYS=35
+KEPT="$HOME/.config/fortkeep/last-answers.json"
+kept_safe() { fortkeep_plain_store "${KEPT%/*}" last-answers.json; }
+last_readable() {  # RESULT CHECK_HASH — RESULT, or in its place the last answer a review could read
+  local old="" at age
+  { [ -n "${FORTKEEP_WEEKLY_RUN:-}" ] && jq -e '.status == "ERROR" and .kept_out == true' >/dev/null 2>&1 <<<"$1"; } || { printf '%s\n' "$1"; return; }
+  if [ -n "$2" ] && kept_safe; then
+    old="$(jq -c --argjson r "$1" --arg h "$2" '.[$r.id] | select(type == "object" and (.status | IN("PASS", "FAIL", "NA"))
+      and (.evidence | type == "string") and (.note | type == "string") and (.seen | type == "string") and .check == $h)
+      | {id: $r.id, status, evidence, note, seen}' "$KEPT" 2>/dev/null)"
+    at="$(date -j -u -f '%Y%m%dT%H%M%SZ' "$(jq -r '.seen // ""' <<<"$old" 2>/dev/null)" +%s 2>/dev/null)" || old=""
+  fi
+  if [ -n "$old" ]; then
+    age=$(( $(date -u +%s) - at ))   # a day of clock skew is allowed; an answer dated later would never go stale
+    { [ "$age" -ge -86400 ] && [ "$age" -le $((KEEP_DAYS * 86400)) ]; } || old=""
+  fi
+  if [ -n "$old" ]; then
+    jq -c --arg d "$(date -j -u -f '%s' "$at" +%F)" 'del(.seen)
+      | .evidence += " (as of \($d): macOS keeps the weekly job out of this, so the last review that could read it stands)"' <<<"$old"
+  else
+    jq -c --arg n "The weekly job runs in the background, where macOS keeps it out of this, and no review in the last $KEEP_DAYS days could read it: type fortkeep check in the Terminal app" \
+      '.note = ([.note, $n] | map(select(. != "")) | join(". "))' <<<"$1"
+  fi
+}
+
 mkdir -p "$FORTKEEP_REPORTS" || exit 1
 run_id="$(date -u +%Y%m%dT%H%M%SZ)"
 # One run per second: never reuse (or later delete) an earlier run's folder.
@@ -73,11 +105,15 @@ out_dir="$FORTKEEP_REPORTS/$run_id"
 mkdir "$out_dir" || exit 1
 lines="$out_dir/.lines"
 : > "$lines"
+answers="$out_dir/.answers"
+: > "$answers"
 
 # A full run takes minutes and an agent's shell tool may give up on silence: one progress line per check, on stderr
 # only, so stdout (the summary) and results.json stay the same. bin/fortkeep draws its progress line from these
 # (checks/lib/ui.sh, ui_progress): keep their form.
 n=0; start=$SECONDS
+# A kept answer counts for the check that gave it and the helpers it loads: all of checks/lib, hashed once.
+libhash="$(cat "$FORTKEEP_LIB_DIR"/*.sh 2>/dev/null | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
 unset tools  # set below, never by the caller's environment
 while IFS= read -r ctl; do
   [ -n "$ctl" ] || continue
@@ -94,6 +130,11 @@ while IFS= read -r ctl; do
     tools="$(fortkeep_join "$(fortkeep_endpoint_running 2>/dev/null)" ', ')"
   fi
   res="$(fortkeep_check_verdict "$id" "$rc" "$(cat "$out_dir/.out")" "$t" "${tools:-}")"
+  # What this run could read in full is kept (before any accepted decision: that is looked up again each run).
+  hash=""; [ ! -r "$check" ] || hash="$( { cat "$check"; printf '%s' "$libhash"; } | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
+  [ -z "$hash" ] || jq -c --arg run "$run_id" --arg h "$hash" 'select((.status | IN("PASS", "FAIL", "NA")) and .partial != true and .kept_out != true)
+    | {key: .id, value: {status, evidence, note, seen: $run, check: $h}}' <<<"$res" >> "$answers"
+  res="$(last_readable "$res" "$hash")"
   jq -c --argjson c "$ctl" --argjson acc "$accepted" '
     . + ($c | {id, title, layer, level, source})
     | if .status == "FAIL" and $acc[.id] != null then .status = "ACCEPTED" | .note = ($acc[.id].reason // "accepted") else . end
@@ -118,7 +159,20 @@ fi
 if ! "${build[@]}" --arg run "$run_id" --arg os "$os" --argjson ov "$overlays" "$lines" > "$out_dir/results.json"; then
   echo "failed to write results.json" >&2; rm -rf "$out_dir"; exit 1
 fi
-rm -f "$lines" "$out_dir/.out"
+if [ -s "$answers" ]; then
+  # A store that is damaged or not an object starts again from this run.
+  kept_old='{}'; ktmp=""
+  if kept_safe && (umask 077; mkdir -p "${KEPT%/*}") 2>/dev/null; then
+    [ ! -f "$KEPT" ] || kept_old="$(jq -c 'if type == "object" then . else {} end' "$KEPT" 2>/dev/null)"
+    [ -n "$kept_old" ] || kept_old='{}'
+    ktmp="$(umask 077; mktemp "$KEPT.XXXXXX" 2>/dev/null)" || ktmp=""
+  fi
+  if [ -z "$ktmp" ] || ! { jq -cs --argjson k "$kept_old" '$k + from_entries' "$answers" > "$ktmp" && mv -f "$ktmp" "$KEPT"; } 2>/dev/null; then
+    [ -z "$ktmp" ] || rm -f "$ktmp"
+    echo "could not keep this run's answers in $(fortkeep_tilde "$KEPT"): the weekly check can't fall back on them" >&2
+  fi
+fi
+rm -f "$lines" "$out_dir/.out" "$answers"
 ln -sfn "$run_id" "$FORTKEEP_REPORTS/latest"
 jq -r '.results | group_by(.status) | map("\(.[0].status): \(length)") | join("  ")' "$out_dir/results.json"
 echo "report: reports/$run_id/results.json"

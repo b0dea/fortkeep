@@ -16,6 +16,7 @@
       "Bash(checks/ask.sh:*)",
       "Bash(checks/show.sh:*)",
       "Bash(checks/scan.sh:*)",
+      "Bash(checks/inspect.sh:*)",
       "Bash(summary/name.sh)"
     ],
     "deny": [
@@ -55,7 +56,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh",
+            "onFailure": "block"
           }
         ]
       }

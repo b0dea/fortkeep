@@ -46,9 +46,12 @@ arg_ok() {  # KIND WORD — true when WORD is a value of that kind (allow-list)
     ID) re='^(BL|GD|OV)-[A-Z]{2,4}-[0-9]{2}$'; [[ $2 =~ $re ]] ;;
     FIX) arg_ok ID "$2" && [ -f "$REPO/fixes/macos/$2.sh" ] ;;
     OVERLAYS) re='^[a-z0-9, -]{0,200}$'; [[ $2 =~ $re ]] ;;
-    FOLDER)
-      # shellcheck disable=SC2088 # a literal ~/: checks/private.sh expands it itself
+    FOLDER|PATH)
+      # shellcheck disable=SC2088 # a literal ~/: checks/private.sh and checks/inspect.sh expand it themselves
       case "$2" in /*|'~/'*) [ "${#2}" -le 1024 ] ;; *) return 1 ;; esac ;;
+    PID) re='^[1-9][0-9]{0,6}$'; [[ $2 =~ $re ]] ;;
+    LABEL) re='^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'; [[ $2 =~ $re ]] ;;
+    DAYS) re='^[1-9][0-9]?$'; [[ $2 =~ $re ]] ;;
     TEXT) [ -n "$2" ] && [ "${#2}" -le 300 ] ;;
     FILE) re='^[A-Za-z0-9_.][A-Za-z0-9_./-]*$'; [[ $2 =~ $re ]] || return 1
       case "/$2/" in */../*) return 1 ;; esac
@@ -77,7 +80,7 @@ allowed_cmd() {  # true when the words in W match one line of the allow-list, wo
       # Only a free text (a name or a reason) may hold letters beyond ASCII.
       [ "$pat" = TEXT ] || ascii "${W[$i]}" || ok=0
       case "$pat" in
-        ID|FIX|OVERLAYS|FOLDER|TEXT|FILE) arg_ok "$pat" "${W[$i]}" || ok=0 ;;
+        ID|FIX|OVERLAYS|FOLDER|PATH|PID|LABEL|DAYS|TEXT|FILE) arg_ok "$pat" "${W[$i]}" || ok=0 ;;
         *) case "${W[$i]}" in ''|*'|'*) ok=0 ;; esac
           case "|$pat|" in *"|${W[$i]}|"*) ;; *) ok=0 ;; esac ;;
       esac
