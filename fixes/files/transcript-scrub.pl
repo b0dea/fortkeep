@@ -277,6 +277,9 @@ FILE: for my $x (@files) {
   unless (defined $use) { unlink $tmp; $left{unchecked}++; next }
   my @now = lstat $f;
   if ($use || !@now || $now[1] != $st[1] || $now[7] != $st[7] || $now[9] != $st[9]) { unlink $tmp; $left{active}++; next }
+  # Known gap: a line appended between this check and the rename (well under a millisecond here) is lost. It takes a
+  # file left alone for 10 minutes and a write landing in that instant; the prompt history, which every session
+  # appends to, is the likeliest place, and the cost is one line of it.
   if (chmod($st[2] & 07777, $tmp) && utime($st[8], $st[9], $tmp) && rename($tmp, $f)) {
     $red += $r; $fixed++; $red_kind{$_} += $rk{$_} for keys %rk;
   } else { unlink $tmp; $left{unwritable}++ }

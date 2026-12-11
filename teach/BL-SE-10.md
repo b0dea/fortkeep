@@ -22,7 +22,7 @@ Not looked for: passwords inside URLs (`scheme://user:password@host`), `"passwor
 - Nothing is backed up, since a backup would keep the secrets. Redaction can't be undone; undo only turns weekly redaction off.
 - Copies made before, in Time Machine or a sync service, still hold the old values. BL-SE-08 keeps transcripts out of Time Machine.
 - A session whose text was redacted may not resume in its agent as it was.
-- A file a session may be using is left alone: written to in the last 10 minutes, open in a program, or changed while it was rewritten. So is a file with other hard links, which would keep the secrets, or one that isn't yours. The next run tries again.
+- A file a session may be using is left alone: written to in the last 10 minutes, open in a program, or changed while it was rewritten. So is a file with other hard links, which would keep the secrets, or one that isn't yours. The next run tries again. Your prompt history is one file that every session writes to, so it is redacted only when no session has had a prompt for 10 minutes: run the fix when your agents are idle.
 - The fix stops after about a minute and a half, as an agent's command must finish within two; it says how many files it didn't reach. Run it again, or let the weekly job go on.
 - When the weekly run redacts something, a banner tells you how many of each kind, so you can revoke them.
 
