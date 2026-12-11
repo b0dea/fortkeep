@@ -2,10 +2,11 @@
 # Install it as /usr/local/lib/safe-chain-agent/protect.local (root-owned, so an agent can't edit it) or as
 # ~/.config/fortkeep/guard.local. A line the guard can't read makes it refuse every command until the file is fixed.
 #
-# Two kinds of line, one per line; text after # is a comment:
+# Three kinds of line, one per line; text after # is a comment:
 #   a path or glob that starts with / or ~/   a file or folder agents must not write, move or delete
 #   label <prefix>                            launchd jobs whose label starts with it: agents may not stop,
 #                                             unload or change them (the prefix needs at least two dots)
+#   ask <path or glob>                        a protected file the agent may edit with your approval
 # A path that covers the whole home folder or / is refused: name the files to protect.
 
 # Scripts your own scheduled jobs run
@@ -17,3 +18,6 @@
 
 # Your launch jobs
 label com.example.
+
+# Let Claude Code edit your user settings with your approval: you see each edit and answer yes or no.
+# ask ~/.claude/settings.json
