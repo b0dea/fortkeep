@@ -89,7 +89,12 @@ real_exe() {  # PID
   fortkeep_timeout "$QUICK" lsof -w -a -p "$1" -d txt -Fin 2>/dev/null \
     | awk '/^i/ { i = substr($0, 2) } /^n/ { if (substr($0, 2, 1) == "/") { print i "\t" substr($0, 2); exit } }'
 }
-plist() { plutil -extract "$1" "${3:-raw}" -o - "$2" 2>/dev/null; }  # KEY PLIST [raw|json]
+plist() {  # KEY PLIST [raw|json] — the value, or nothing when the key isn't there
+  # Only a successful answer is a value: on macOS 15, plutil prints its "no value at that key path" error on stdout.
+  local v
+  v="$(plutil -extract "$1" "${3:-raw}" -o - "$2" 2>/dev/null)" || return 1
+  printf '%s\n' "$v"
+}
 when() { date -r "$1" '+%Y-%m-%d %H:%M'; }  # EPOCH — local time
 json1() { jq -cn --arg v "$1" '[$v]'; }  # WORD — as a one-word JSON array, for mask json
 
