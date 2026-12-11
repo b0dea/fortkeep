@@ -457,13 +457,15 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   sweep; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"Command Line Tools"* ]]
   [[ "$(field note)" == *"xcode-select --install"* ]]; [ ! -e "$HOME/.config/fortkeep/repo-sweep.json" ]
 }
-@test "GD-RC-01 a code folder macOS won't let it read is ERROR naming it, not a PASS" {
+@test "GD-RC-01 a code folder macOS won't let it read is ERROR naming it, not a PASS; the weekly job sweeps the rest and names it" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"
   repo "$HOME/dev/app"; mkdir -p "$HOME/Downloads"; chmod 000 "$HOME/Downloads"
-  sweep; chmod 755 "$HOME/Downloads"
-  [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
-  rm -rf "$HOME/dev"; chmod 000 "$HOME/Downloads"
-  sweep; chmod 755 "$HOME/Downloads"
+  chk GD-RC-01; o="$output"; sweep; chmod 755 "$HOME/Downloads"
+  [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged" ]
+  [[ "$(field note)" == "Not looked in, as macOS keeps the weekly job out: ~/Downloads"* ]]
+  output="$o"; [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
+  rm -rf "$HOME/dev" "$HOME/.config/fortkeep/repo-sweep.json"; chmod 000 "$HOME/Downloads"
+  chk GD-RC-01; chmod 755 "$HOME/Downloads"
   [ "$(field status)" = ERROR ]; [ "$(field evidence)" = "Could not read every code folder" ]
 }
 @test "GD-RC-01 a payload marker fails; a lone agent config doesn't; an auto-run task without a loader is only noted" {

@@ -43,14 +43,14 @@ finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it f
   printf '%s\n' "$out"
   exit 0
 }
-skipped=""; looked=""; repos=(); blocked=""
+skipped=""; looked=""; repos=(); blocked=""; roots=""
 # Desktop and Downloads too: cloned or unzipped repos often land there.
 for d in dev Developer code src Projects work git repos workspace Development source Documents/GitHub Desktop Downloads; do
   d="$HOME/$d"
   [ -d "$d" ] || continue
   if fortkeep_is_private "$d"; then skipped=" (a private folder was excluded)"; continue; fi
   # Desktop, Downloads and Documents need macOS privacy permission: a folder it hides would look empty.
-  ls "$d" >/dev/null 2>&1 || { blocked="$blocked $(fortkeep_tilde "$d")"; continue; }
+  ls "$d" >/dev/null 2>&1 || { roots="$roots $(fortkeep_tilde "$d")"; continue; }
   looked="$looked $(fortkeep_tilde "$d")"
   while IFS= read -r p; do case "$p" in "$d"/*) [ ! -e "$p" ] || skipped=" (a private folder was excluded)" ;; esac; done <<EOF
 $(fortkeep_private_list)
@@ -63,10 +63,15 @@ EOF
     else blocked="$blocked $(fortkeep_tilde "${g%/.git}")"; fi
   done < <(fortkeep_walk "$d" -maxdepth 5 \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune -o -name .git -prune -print0)
 done
+# The weekly job runs in the background, where macOS keeps it out of Desktop and Downloads whatever a terminal may
+# read. It sweeps the rest and names what it left out: held to every folder, no weekly sweep would ever finish.
+left=""
+if [ -z "${FORTKEEP_WEEKLY_RUN:-}" ]; then blocked="$roots$blocked"
+elif [ -n "$roots" ]; then left=" Not looked in, as macOS keeps the weekly job out:$roots (fortkeep scan FOLDER, typed in the Terminal app, sweeps one)."; fi
 blk=""; [ -z "$blocked" ] || blk=" macOS privacy settings blocked reading:$blocked."
 none() {  # the result when there is no repo to sweep
-  [ -z "$blocked" ] || finish ERROR "Could not read every code folder" "${blk# }$skipped"
-  finish NA "No git repos found in your code folders" "Looked in:${looked:- none of ~/dev, ~/Developer, ~/code, ~/src, ~/Projects, ~/work, ~/git, ~/repos, ~/workspace, ~/Development, ~/source, ~/Documents/GitHub, ~/Desktop or ~/Downloads exist}$skipped"
+  [ -z "$blocked" ] || finish ERROR "Could not read every code folder" "${blk# }$left$skipped"
+  finish NA "No git repos found in your code folders" "Looked in:${looked:- none of ~/dev, ~/Developer, ~/code, ~/src, ~/Projects, ~/work, ~/git, ~/repos, ~/workspace, ~/Development, ~/source, ~/Documents/GitHub, ~/Desktop or ~/Downloads exist}$left$skipped"
 }
 # Beyond repos: the editors' extension folders, where a trojanized extension carries the same loader markers.
 trees=()
@@ -156,12 +161,12 @@ if [ "$nh" -gt 0 ]; then
   where="repo(s)"; printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/extensions$' && where="repo(s) or extension folder(s)"
   printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/lib/cli\.js$' && where="$where or npm install(s)"
   finish FAIL "$nh repo-poisoning indicator(s) in $nr $where" \
-    "$(show HIGH). Don't install, build, run or open these in an agent or editor; type /if-red.$partly$unread$blk$part$lower$skipped"
+    "$(show HIGH). Don't install, build, run or open these in an agent or editor; type /if-red.$partly$unread$blk$part$lower$left$skipped"
 elif [ -n "$partly" ] || [ "$nu" -gt 0 ] || [ "$ne" -gt 0 ] || [ -n "$blocked" ]; then
-  note="${partly# }$unread$blk$part$lower$skipped"
+  note="${partly# }$unread$blk$part$lower$left$skipped"
   finish ERROR "Swept $swept of $total $what, none flagged so far" "${note# }"
 else
-  note="${part# }$lower$skipped"
+  note="${part# }$lower$left$skipped"
   ext=""; [ "$nx" -eq 0 ] || ext=" and $nx editor extension folder(s)"
   [ "$nn" -eq 0 ] || ext="$ext and $nn npm install(s)"
   finish PASS "${#args[@]} repo(s)$ext swept, none flagged" "${note# }"

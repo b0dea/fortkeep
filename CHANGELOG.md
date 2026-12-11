@@ -3,6 +3,13 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **The weekly check no longer reports five checks as unreadable every week.** macOS keeps a background job out of
+  Desktop, Documents, Downloads and the browsers' data. For the browser profile checks and the key-file check, the
+  weekly job now keeps the answer of the last review that could read them, with its date, for 35 days. Its repo
+  sweep covers the folders it can read and names the ones it couldn't.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed

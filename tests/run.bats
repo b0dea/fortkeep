@@ -416,3 +416,31 @@ said_private() { mkdir -p "$T/reports/.approvals"; printf '%s\n' "$1" > "$T/repo
   X=$'x\nBASH_FUNC_z%%=() { :; }' run /bin/bash -c '. "$1/checks/lib/common.sh"; fortkeep_timeout 30 "$2"' _ "$REPO" "$T/checks/run.sh"
   [ "$status" -eq 0 ]; [ "$(res BL-OS-01 status)" = PASS ]
 }
+
+@test "the weekly run keeps the last answer a review could read when macOS keeps a check out: dated, for 35 days, and only for that kind of ERROR" {
+  echo '[{"id":"BL-OS-01","title":"One","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/ok.sh"},
+         {"id":"BL-OS-04","title":"Four","layer":"baseline","level":"NICE","source":"§1","check":"checks/fake/junk.sh"}]' > "$FORTKEEP_CONTROLS"
+  K="$HOME/.config/fortkeep/last-answers.json"
+  run "$T/checks/run.sh"; [ "$status" -eq 0 ]; [ "$(res BL-OS-01 status)" = PASS ]; day="$(date -u +%F)"
+  mk ok 'echo "{\"id\":\"BL-OS-01\",\"status\":\"ERROR\",\"evidence\":\"kept out\",\"note\":\"\",\"kept_out\":true}"'
+  for n in 1 2; do   # twice: the answer stands from the day it was read, and its evidence doesn't grow
+    sleep 1; run "$T/checks/run.sh" --weekly; [ "$status" -eq 0 ]
+    [ "$(res BL-OS-01 status)" = PASS ]
+    [ "$(res BL-OS-01 evidence)" = "fine (as of $day: macOS keeps the weekly job out of this, so the last review that could read it stands)" ]
+    [ "$(res BL-OS-04 status)" = ERROR ]   # an ERROR of another kind is never replaced
+  done
+  sleep 1; run "$T/checks/run.sh"; [ "$(res BL-OS-01 status)" = ERROR ]; [ "$(res BL-OS-01 note)" = "" ]   # any other run says it couldn't read
+  jq --arg o "$(date -u -v-36d +%Y%m%dT%H%M%SZ)" '.["BL-OS-01"].seen = $o' "$K" > "$K.x" && mv "$K.x" "$K"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$status" -eq 0 ]
+  [ "$(res BL-OS-01 status)" = ERROR ]; [[ "$(res BL-OS-01 note)" == *"fortkeep check in the Terminal app"* ]]
+}
+@test "the kept answers are never read through a symlink, and an accepted decision still applies to a kept FAIL" {
+  echo '[{"id":"BL-OS-02","title":"Two","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/bad.sh"}]' > "$FORTKEEP_CONTROLS"
+  K="$HOME/.config/fortkeep/last-answers.json"
+  run "$T/checks/run.sh"; [ "$(res BL-OS-02 status)" = FAIL ]
+  mk bad 'echo "{\"id\":\"BL-OS-02\",\"status\":\"ERROR\",\"evidence\":\"kept out\",\"note\":\"\",\"kept_out\":true}"'
+  echo '{"BL-OS-02":{"reason":"on purpose","date":"2026-01-01"}}' > "$FORTKEEP_ACCEPTED"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-02 status)" = ACCEPTED ]; [ "$(res BL-OS-02 note)" = "on purpose" ]
+  jq '.["BL-OS-02"].status = "PASS"' "$K" > "$BATS_TEST_TMPDIR/forged"; rm "$K"; ln -s "$BATS_TEST_TMPDIR/forged" "$K"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-02 status)" = ERROR ]
+}

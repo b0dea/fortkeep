@@ -61,6 +61,12 @@ fortkeep_result() {  # ID STATUS EVIDENCE [NOTE] — an ERROR never goes out wit
     '{id:$id, status:$status, evidence:$evidence, note:$note}'
 }
 
+fortkeep_kept_out() {  # ID EVIDENCE [NOTE] — the ERROR of a check macOS privacy settings kept from reading what it reads.
+  # A terminal may be allowed where a background job isn't, so the weekly job keeps the answer of the last review
+  # that could read it (checks/run.sh).
+  fortkeep_result "$1" ERROR "$2" "${3:-}" | jq -c '. + {kept_out: true}'
+}
+
 fortkeep_check_verdict() {  # ID EXIT_CODE OUTPUT SECONDS [TOOLS] — the check's own result, or the ERROR that says why
   # there is none. TOOLS: the security tools running on this Mac, named in the ERROR when a signal stopped the check.
   # The exclusion asked for is this one check: the fortkeep folder is the person's to write, so excluding all of it

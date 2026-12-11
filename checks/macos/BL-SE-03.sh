@@ -34,5 +34,6 @@ n="$(printf '%s' "$list" | grep -c .)"
 if [ "$n" -gt 0 ]; then
   fortkeep_result "$ID" FAIL "$n key or secret file(s) in ~, ~/Downloads, ~/Desktop or ~/Documents" \
     "$(printf '%s\n' "$list" | head -10 | while IFS= read -r f; do fortkeep_tilde "$f"; done | paste -sd, - | sed 's/,/, /g')$why$skipped"
+elif [ -n "$unread" ] && [ -z "$asked" ]; then fortkeep_kept_out "$ID" "Could not read $nu folder(s)" "${why#. }$skipped"
 elif [ -n "$why" ]; then fortkeep_result "$ID" ERROR "Could not read $nu folder(s)" "${why#. }$skipped"
 else fortkeep_result "$ID" PASS "No key or secret files in the folders searched" "${skipped# }"; fi

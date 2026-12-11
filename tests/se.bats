@@ -102,7 +102,7 @@ sock() { /usr/bin/python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).b
 @test "BL-SE-03 an unreadable folder → ERROR with evidence" {
   mkdir -p "$HOME/Downloads"; chmod 000 "$HOME/Downloads"
   chk BL-SE-03; chmod 755 "$HOME/Downloads"
-  if [ "$(id -u)" -ne 0 ]; then [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]; [[ "$(field note)" == *Downloads* ]]; fi
+  if [ "$(id -u)" -ne 0 ]; then [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]; [[ "$(field note)" == *Downloads* ]]; [ "$(field kept_out)" = true ]; fi
 }
 @test "BL-SE-07 keys older than a year → FAIL; recent → PASS" {
   key fresh "pw"

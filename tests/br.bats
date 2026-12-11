@@ -164,7 +164,17 @@ firefox() {  # PREFS_LINE EXTENSIONS_JSON — one Firefox profile
 @test "BL-BR-04 ERROR when the Extensions folder is unreadable" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"
   chrome Default '{}'; mkdir -p "$P/Extensions"; chmod 000 "$P/Extensions"
-  chk BL-BR-04; chmod 700 "$P/Extensions"; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]
+  chk BL-BR-04; chmod 700 "$P/Extensions"; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]; [ "$(field kept_out)" = null ]
+}
+@test "a browser profile this process may not open is an ERROR marked kept_out in all four profile checks, never a PASS" {
+  [ "$(id -u)" -ne 0 ] || skip "root reads everything"
+  # As macOS privacy settings leave a background job: the files can be seen, but not read or listed.
+  chrome Default '{}'; mkdir -p "$P/Extensions"; chmod 000 "$P/Preferences"; chmod 111 "$P"; outs=()
+  for id in BL-BR-01 BL-BR-02 BL-BR-03 BL-BR-04; do chk "$id"; outs+=("$output"); done; chmod 700 "$P"; chmod 600 "$P/Preferences"
+  for output in "${outs[@]}"; do
+    [ "$(field status)" = ERROR ]; [ "$(field kept_out)" = true ]
+    [ "$(field evidence)" = "macOS privacy settings kept this from reading Chrome (Default)" ]
+  done
 }
 @test "BL-BR-04 ERROR when Firefox extensions.json cannot be parsed" {
   firefox '' 'not json'
