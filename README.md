@@ -104,7 +104,7 @@ Then type:
 | `/posture` | First time: asks about teach mode, the set-ups that apply and any private folders. Then runs the check and explains the results. |
 | `/fix` | Works through the failures one at a time ("Fix 2 of 5"), each only after your answer, and checks again: `✗ FAIL → ✓ PASS`. Also undoes a fix. |
 | `/scan` | Before you open or install a repo: scans it, or the repos in one folder, for signs it is poisoned. Reads only. |
-| `/summary` | A posture summary you can share: each control's title, level and result, and your reason for any you kept. No file paths or evidence. |
+| `/summary` | A posture summary you can share: each control's title, level and result, and your reason for any you kept. No file paths or evidence. Also a PDF when Google Chrome is installed (in any browser: open the page, File → Print → Save as PDF), and a detailed report for you or your IT with what each check found. |
 | `/if-red` | What to do when a check finds something that looks like real malware. |
 
 Each agent loads the same instructions, skills and guard scripts; only the wiring differs
@@ -192,7 +192,7 @@ fortkeep explain ID                        the short lesson for one control
 fortkeep scan FOLDER                       is this repo safe to open? scans it, or the repos in it (read-only)
 fortkeep ci-template                       a GitHub workflow that runs the same scan on every push and pull request
 fortkeep agent [claude|codex|opencode]     start your coding agent here, then type /posture
-fortkeep summary [--name NAME]             a posture summary you can share
+fortkeep summary [--detail] [--name NAME]  a posture summary you can share, or a detailed report for you
 fortkeep update                            move to the newest signed release
 fortkeep version [--json]                  which release this is, and where
 fortkeep accept ID "reason" | --remove ID  keep a failed control as it is, with your reason
@@ -208,7 +208,8 @@ fortkeep uninstall                         remove fortkeep's state, once its fix
   everything was scanned. A clean scan is not proof a project is safe.
 - **`accept`, `private` and `baseline`** are yours to type: the agent can't remove a private folder or accept a
   baseline.
-- **`summary`** is self-reported: anyone with your account could edit it before sharing.
+- **`summary`** is self-reported: anyone with your account could edit it before sharing. `--detail` adds
+  what each check found, file names and paths included: keep that report to yourself and people you trust.
 - **`update`** takes only signed releases; use it instead of `git pull`.
 - **`ci-template`** prints the workflow: `fortkeep ci-template > .github/workflows/fortkeep-scan.yml` in your repo.
   It runs fortkeep's scanner, pinned to this release, so the workflow itself holds no malware markers.

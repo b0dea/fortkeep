@@ -41,6 +41,13 @@ What changed in each release, for someone deciding whether to update. Each
   lists macOS updates. Homebrew casks, uv tools and global npm packages are upgraded only if you turn them on, uv and
   npm only through Safe Chain with your package-age gate. A step that fails, or a formula still outdated afterwards, is named in a
   notification and in the next review. A job of your own still counts.
+- **The posture summary comes as a PDF too.** When Google Chrome is installed, `/summary` and `fortkeep summary`
+  also print it to a PDF, with the browser hidden and a throwaway profile, sending nothing. Without it, they say how
+  to save the page as a PDF from any browser (File → Print → Save as PDF). The summary now opens with the same score
+  as the Terminal ("43 of 58 met · 7 to fix"), and gives the check time as a date.
+- **A detailed report for you or your IT.** `fortkeep summary --detail`, or `/summary` when you ask for it, adds what
+  each check found for every item not met, and whether fortkeep fixes it, it needs an admin step or you follow a
+  lesson. It holds file names and paths from your Mac, so it is for you and people you trust, not for sharing.
 
 ## 0.1.8
 

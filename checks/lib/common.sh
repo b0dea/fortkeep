@@ -127,6 +127,12 @@ fortkeep_timeout() {  # SECONDS CMD... — CMD's exit code; 142 if CMD overruns,
     if ($pid == 0) { POSIX::setsid(); exec @ARGV or exit 127 }
     # STOP first: a group KILL reaches members one by one, and a shell whose child died first could run on.
     local $SIG{ALRM} = sub { kill "STOP", -$pid; kill "KILL", $pid, -$pid; exit 142 };
+    # Stopped itself (Ctrl-C, a cancelled agent command): take the command along, which its own session would spare,
+    # then die of that signal, so the caller stops as it would have. A signal ignored from the start stays ignored.
+    for my $s ([HUP => 1], [INT => 2], [TERM => 15]) {
+      next if ($SIG{$s->[0]} // "") eq "IGNORE";
+      $SIG{$s->[0]} = sub { kill "STOP", -$pid; kill "KILL", $pid, -$pid;
+        $SIG{$s->[0]} = "DEFAULT"; kill $s->[0], $$; exit 128 + $s->[1] } }
     alarm $t; waitpid($pid, 0); my $st = $?; alarm 0; kill "STOP", -$pid; kill "KILL", -$pid;
     my $sig = $st & 127; exit($sig == 0 ? $st >> 8 : $sig == 14 ? 255 : 128 + $sig)' "$@"
 }

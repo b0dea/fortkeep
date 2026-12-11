@@ -19,4 +19,5 @@ checks/show.sh FILE
 checks/scan.sh FOLDER
 summary/name.sh
 summary/build.sh --name TEXT
+summary/build.sh --detail --name TEXT
 fixes/macos/FIX.sh apply|undo
