@@ -249,6 +249,7 @@ summary() {
   else
     echo "It is self-reported, and the reasons are your own words: read them before you share it."
   fi
+  [ -n "$pdf" ] || echo "No PDF was made: why, and how to get one, is above."
 }
 
 version() {

@@ -104,7 +104,7 @@ Then type:
 | `/posture` | First time: asks about teach mode, the set-ups that apply and any private folders. Then runs the check and explains the results. |
 | `/fix` | Works through the failures one at a time ("Fix 2 of 5"), each only after your answer, and checks again: `✗ FAIL → ✓ PASS`. Also undoes a fix. |
 | `/scan` | Before you open or install a repo: scans it, or the repos in one folder, for signs it is poisoned. Reads only. |
-| `/summary` | A posture summary you can share: each control's title, level and result, and your reason for any you kept. No file paths or evidence. Also a PDF, when Chrome, Brave, Edge, Chromium or Vivaldi is installed, and a detailed report for you or your IT with what each check found. |
+| `/summary` | A posture summary you can share: each control's title, level and result, and your reason for any you kept. No file paths or evidence. Also a PDF when Google Chrome is installed (in any browser: open the page, File → Print → Save as PDF), and a detailed report for you or your IT with what each check found. |
 | `/if-red` | What to do when a check finds something that looks like real malware. |
 
 Each agent loads the same instructions, skills and guard scripts; only the wiring differs

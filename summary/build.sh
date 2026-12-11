@@ -14,6 +14,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --name) [ $# -ge 2 ] || usage; name="$2"; shift 2 ;;
     --detail) detail=1; shift ;;
+    --*) usage ;;
     *) res="$1"; shift ;;
   esac
 done
@@ -53,23 +54,28 @@ DETAIL_JQ='include "results";
   def subhead: if . == "URGENT" then "may mean this Mac is compromised now" else "" end;
   def fields: [["Found", .evidence // ""], [if .status == "ACCEPTED" then "Reason" else "Note" end, .note // ""]]
     | map(select(.[1] != ""));
+  def fixtag: if .status == "ERROR" then "Could not check" else "Fix: \(.fix_by)" end;
   def groups: [.[] | select(.status | IN("FAIL", "ERROR", "ACCEPTED"))] | group_by(.group | group_rank);'
-TABLE="$(jq -r '.[] | "| \(.id) | \(.title) | \(.level) | \(.status) |"' <<<"$SORTED")" || fail "could not read controls from results.json"
-ACCEPTED="$(jq -r '
+# Every value from results.json, and the name, reaches the Markdown through md, which makes it inert: one line,
+# direction marks shown, and each character Markdown or HTML would act on backslash-escaped, so a value can't become a
+# tag, link, image, emphasis or table cell. nobidi shows each mark that reorders text, so none can disguise a name.
+BIDI='def nobidi: gsub("[\u202a-\u202e\u2066-\u2069\u200e\u200f]"; "(direction mark)");'
+MDESC="$BIDI"'def md: tostring | nobidi | gsub("[\r\n]+"; " ") | gsub("(?<c>[\\\\`*_\\[\\]<>&|~])"; "\\\(.c)");'
+TABLE="$(jq -r "$MDESC"'.[] | "| \(.id | md) | \(.title | md) | \(.level | md) | \(.status | md) |"' <<<"$SORTED")" || fail "could not read controls from results.json"
+ACCEPTED="$(jq -r "$MDESC"'
   [.results[] | select(.status == "ACCEPTED")] | sort_by(.id)
   | if length == 0 then "" else
       "## Accepted decisions\n\n| Control | Reason |\n|---|---|\n"
-      + (map("| \(.id) | \((.note // "") | gsub("[\r\n]+"; " ") | gsub("\\|"; "/")) |") | join("\n")) + "\n"
+      + (map("| \(.id | md) | \(.note // "" | md) |") | join("\n")) + "\n"
     end' "$res")" || fail "could not read accepted reasons"
 DETAIL=""
 if [ -n "$detail" ]; then
-  DETAIL="$(INTRO="$INTRO" NOTHING="$NOTHING" jq -r -L "$FORTKEEP_LIB_DIR" "$DETAIL_JQ"'
-    def line: tostring | gsub("[\r\n]+"; " ");
+  DETAIL="$(INTRO="$INTRO" NOTHING="$NOTHING" jq -r -L "$FORTKEEP_LIB_DIR" "$DETAIL_JQ$MDESC"'
     groups | "## What needs attention\n\n"
     + if length == 0 then env.NOTHING else env.INTRO + "\n" + (map(
         "\n### \(.[0].group | heading)\(.[0].group | subhead | if . == "" then "" else ": " + . end)\n\n"
-        + (map("- **\(.id) · \(.title | line)** · \(.status) · fix: \(.fix_by)"
-            + (fields | map("\n  - \(.[0]): \(.[1] | line)") | join(""))) | join("\n"))
+        + (map("- **\(.id | md) · \(.title | md)** · \(.status | md) · \(fixtag)"
+            + (fields | map("\n  - \(.[0]): \(.[1] | md)") | join(""))) | join("\n"))
         + "\n") | join("")) end' <<<"$SORTED")" || fail "could not build the details"
 fi
 # The score in the words the Terminal uses (results.jq, score_parts): "40 of 61 met · 7 to fix · 2 don't apply".
@@ -94,7 +100,7 @@ fi
 CTLHASH="$(shasum -a 256 "$CONTROLS" 2>/dev/null | cut -d' ' -f1)"
 [ -n "$CTLHASH" ] || fail "could not hash the controls file: $CONTROLS"
 # HTML fragments for templates/posture-summary.html: every value goes through esc, the page has no other input.
-ESC='def esc: tostring | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\""; "&quot;") | gsub([39] | implode; "&#39;");
+ESC="$BIDI"'def esc: tostring | nobidi | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;") | gsub("\""; "&quot;") | gsub([39] | implode; "&#39;");
   def pill: "<span class=\"pill \(.|ascii_downcase|esc)\">\(.|esc)</span>";
   # wbr: a path may break after each slash rather than mid-word; esc leaves no slash of its own.
   def wbr: esc | gsub("/"; "/<wbr>");
@@ -133,7 +139,7 @@ if [ -n "$detail" ]; then
     + if length == 0 then "\(env.NOTHING | esc)</p>" else "\(env.INTRO | esc)</p>" + (map(
         "<h3>\(.[0].group | heading | esc)<small>\(.[0].group | subhead | esc)</small></h3><div class=\"items\">"
         + (map("<article class=\"item\"><div class=\"item-h\"><span class=\"id\">\(.id | esc)</span><span class=\"item-t\">\(.title | esc)</span>"
-            + "\(.status | pill)<span class=\"tag\">Fix: \(.fix_by | esc)</span></div>"
+            + "\(.status | pill)<span class=\"tag\">\(fixtag | esc)</span></div>"
             + (fields | map("<div class=\"fld\"><span class=\"lbl\">\(.[0] | esc)</span><p>\(.[1] | wbr)</p></div>") | join(""))
             + "</article>") | join(""))
         + "</div>") | join("")) end + "</section>"' <<<"$SORTED")" || fail "could not build the HTML details"
@@ -145,17 +151,18 @@ TITLE="$H_TITLE" NOTICE="$H_NOTICE" CONTAINS="$H_CONTAINS" DETAIL="$H_DETAIL" ME
   perl -0pe 's/\{\{(TITLE|NOTICE|CONTAINS|DETAIL|META|SCORE|IDS|TALLY|ROWS)\}\}/$ENV{$1}/g' "$FORTKEEP_REPO/templates/posture-summary.html" > "$htmp" \
   || { rm -f "$htmp"; fail "could not render $out.html"; }
 tmp="$(mktemp "$dir/.$out.XXXXXX")" || fail "could not create temporary file"
-MDNAME="$(printf '%s' "$name" | tr '\r\n|' '  /')"  # one table cell
+MDTEXT="$(NAME="$name" MACOS="$MACOS" LAYERS="$LAYERS" jq -rn "$MDESC"'env.NAME, env.MACOS, env.LAYERS | md')" \
+  || fail "could not build the Markdown details"
+{ IFS= read -r MDNAME; IFS= read -r MDMACOS; IFS= read -r MDLAYERS; } <<<"$MDTEXT"
 # A placeholder that is empty takes the blank line after it along.
 TITLE="$TITLE" NOTICE="${NOTICE:+> $NOTICE}" CONTAINS="$CONTAINS" DETAIL="$DETAIL" \
-  NAME="$MDNAME" CHECKED="$CHECKED" RUN="$RUN" MACOS="$MACOS" LAYERS="$LAYERS" SUMMARY="$SUMMARY" TABLE="$TABLE" ACCEPTED="$ACCEPTED" \
+  NAME="$MDNAME" CHECKED="$CHECKED" RUN="$RUN" MACOS="$MDMACOS" LAYERS="$MDLAYERS" SUMMARY="$SUMMARY" TABLE="$TABLE" ACCEPTED="$ACCEPTED" \
   VERSION="$VERSION" COMMIT="$COMMIT" CTLHASH="$CTLHASH" \
   perl -0pe 's{\{\{(TITLE|NOTICE|CONTAINS|DETAIL|NAME|CHECKED|RUN|MACOS|LAYERS|SUMMARY|TABLE|ACCEPTED|VERSION|COMMIT|CTLHASH)\}\}(\n\n)?}{length $ENV{$1} ? $ENV{$1} . (defined $2 ? $2 : "") : ""}ge' \
   "$FORTKEEP_REPO/templates/posture-summary.md" > "$tmp" \
   || fail "could not render the $out"
 mv -f "$tmp" "$dir/$out.md" || fail "could not write $out.md"
 mv -f "$htmp" "$dir/$out.html" || fail "could not write $out.html"
-# No PDF is not a failure: pdf.sh has said why, and how to make one by hand.
-pdf="$("$FORTKEEP_REPO/summary/pdf.sh" "$dir/$out.html")" || pdf=""
 echo "$dir/$out.md"
-[ -z "$pdf" ] || echo "$pdf"
+# No PDF is not a failure: pdf.sh's last lines say why, and how to get one.
+"$(dirname "$0")/pdf.sh" "$dir/$out.html" || :

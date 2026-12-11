@@ -80,6 +80,22 @@ setup() { setup_env; . "$REPO/checks/lib/common.sh"; }
   [ $(( $(date +%s) - start )) -lt 4 ]
 }
 
+@test "fortkeep_timeout stopped by INT, TERM or HUP takes the command along and gives 128+N" {
+  P="$BATS_TEST_TMPDIR/pid"
+  for s in INT:130 TERM:143 HUP:129; do
+    rm -f "$P"
+    fortkeep_timeout 30 /bin/bash -c 'echo $$ > "$0"; sleep 30' "$P" & w=$!
+    for _ in $(seq 50); do [ -s "$P" ] && break; sleep 0.1; done
+    child="$(cat "$P")"; perl_pid="$(pgrep -P "$w" perl)"
+    [ -n "$child" ]; [ -n "$perl_pid" ]
+    kill -s "${s%:*}" "$perl_pid"
+    rc=0; wait "$w" || rc=$?
+    [ "$rc" -eq "${s#*:}" ]
+    for _ in $(seq 20); do kill -0 "$child" 2>/dev/null || break; sleep 0.1; done
+    run kill -0 "$child"; [ "$status" -ne 0 ]
+  done
+}
+
 @test "fortkeep_timeout passes through a normal exit code" {
   run fortkeep_timeout 5 /bin/bash -c 'echo hi; exit 3'
   [ "$status" -eq 3 ]

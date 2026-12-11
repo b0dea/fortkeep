@@ -14,8 +14,9 @@ proof.
    suggest re-running `/posture` first.
 2. Ask the name to show on it: run `summary/name.sh`, then ask with options the name it printed and `Other`.
 3. `summary/build.sh --name "<name>"`. It prints the path of `posture-summary.md`, writes `posture-summary.html`
-   beside it, and prints the path of `posture-summary.pdf` when a browser on this Mac could make one. When it
-   couldn't, tell them what it said, in plain words: no PDF, and how to make one from the page by hand.
+   beside it, and prints the path of `posture-summary.pdf` when it could make one. When its last lines say no PDF was
+   made, pass them on to the person as they are: they say why, and the command to type in the Terminal app or the
+   steps to print the page themselves. Don't run it again to retry.
 4. Show what it says in the shape "Showing results" in AGENTS.md sets, with the counts from its "Result" row. Then
    three short points:
    - it lists control ids, titles, levels and statuses, the reason the person wrote for each ACCEPTED item, the
@@ -38,5 +39,6 @@ proof.
 6. If there is an urgent FAIL, say before they share it that `/if-red` comes first.
 7. Offer the detailed report, for themselves or their IT: the same, plus what each check found for every item not
    met, and how each is fixed. If they want it, `summary/build.sh --detail --name "<name>"` writes
-   `posture-report.md`, `.html` and, when it can, `.pdf` in the same folder. Say plainly that it holds file names and
-   paths from this Mac, so it is only for them and people they trust. Never publish it as a page; give them its path.
+   `posture-report.md`, `.html` and, when it can, `.pdf` in the same folder (no PDF: as in step 3). Say plainly that
+   it holds file names and paths from this Mac, so it is only for them and people they trust. Never publish it as a
+   page; give them its path.

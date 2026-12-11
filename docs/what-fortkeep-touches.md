@@ -63,10 +63,12 @@ release it installed under `~/.config/fortkeep/`. A review (`checks/run.sh`) wri
 | `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, and which signed release this Mac last ran and trusts |
 | `~/.local/state/fortkeep/backups/` | a copy of each file a fix changed, so it can be undone |
 
-The PDF of the posture summary or report is printed by the first of Google Chrome, Brave, Microsoft Edge, Chromium
-or Vivaldi found in `/Applications` or `~/Applications`. It starts headless (no window), for at most a minute, with
-a throwaway profile in a temporary folder that is deleted afterwards, so your own profile, extensions and sign-ins
-are never opened. With none of them installed, no PDF is made, and it says how to print one from the page yourself.
+The PDF of the posture summary or report is printed by Google Chrome, when it is in `/Applications` or
+`~/Applications`: the one browser fortkeep has seen print this way. It starts headless (no window), for at most a
+minute, with a throwaway profile in a temporary folder that is deleted afterwards, so your own profile, extensions and
+sign-ins are never opened. Without Chrome, or when an agent's sandbox stops it, no PDF is made and it says how to get
+one: run `fortkeep summary` in the Terminal app, or open the page in any browser and choose File → Print → Save as
+PDF.
 
 A fix writes only after you answer `Apply <ID>`, and logs what it did in `reports/change-log.md` with its undo:
 
@@ -125,7 +127,7 @@ Checks are meant not to use the network, so a run says nothing about you to anyo
 - **`checks/update.sh` (`fortkeep update`):** fetches the release tags from fortkeep's git remote, only when you run
   it.
 - **The PDF of the summary or report:** sends nothing. The page refers to nothing outside itself, and the browser
-  starts with its background services off and every host name set to fail to resolve.
+  still tries to reach its own servers, but every host name and address it looks up is set to fail, so nothing leaves.
 - **`fortkeep ci-template`:** sends nothing; it prints a GitHub workflow. Once you add that to a repo, it runs on
   GitHub's machines, which fetch your repo and this fortkeep release from GitHub to scan it.
 - **The weekly check (`checks/weekly.sh`):** `brew update`, then `brew vulns`, which use Homebrew's own servers.

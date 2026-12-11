@@ -49,7 +49,7 @@ line() { grep -n -e "$1" "$2" | head -n 1 | cut -d: -f1; }  # PATTERN FILE — t
   run "$REPO/summary/build.sh" --name "Test Person"
   [ "$status" -eq 0 ]
   A="$R/posture-summary.md"
-  [[ "$output" == */posture-summary.md ]]
+  [ "${lines[0]}" = "$(cd "$R" && pwd -P)/posture-summary.md" ]
   grep -q '| Person | Test Person |' "$A"
   grep -q '| macOS | 15 |' "$A"
   grep -q '| Standard | baseline, gold, overlay:tls-proxy |' "$A"
@@ -156,8 +156,8 @@ line() { grep -n -e "$1" "$2" | head -n 1 | cut -d: -f1; }  # PATTERN FILE — t
   done
 }
 
-# A Chromium-family browser in the fake /Applications: it records its arguments, then runs BODY with $out set to the
-# file --print-to-pdf names and $prof to its --user-data-dir.
+# A Chrome in the fake /Applications: it records its arguments, then runs BODY with $out set to the file
+# --print-to-pdf names and $prof to its --user-data-dir.
 fake_browser() {  # BODY
   local d="$FORTKEEP_SYSROOT/Applications/Google Chrome.app/Contents/MacOS"
   mkdir -p "$d"
@@ -165,13 +165,16 @@ fake_browser() {  # BODY
     "$BATS_TEST_TMPDIR/args" "$BATS_TEST_TMPDIR/had-profile" "$1" > "$d/Google Chrome"
   chmod +x "$d/Google Chrome"
 }
+WHOLE='printf "%%PDF-1.4 fake\n%%%%EOF\n" > "$out"'  # a fake browser body that writes a whole PDF
+profile_of() { sed -n 's/^--user-data-dir=//p' "$BATS_TEST_TMPDIR/args"; }  # the profile folder the browser was given
 
 @test "prints the page to a PDF with a headless, offline browser and a throwaway profile it then removes" {
-  fake_browser 'printf "%%PDF-1.4 fake\n" > "$out"'
+  fake_browser "$WHOLE"
   run "$REPO/summary/build.sh" --name "Test Person"
   [ "$status" -eq 0 ]
   [[ "$output" == *"$R/posture-summary.pdf" ]]
   [ "$(head -c 5 "$R/posture-summary.pdf")" = "%PDF-" ]
+  [ "$(stat -f %Lp "$R/posture-summary.pdf")" = "$(stat -f %Lp "$R/posture-summary.md")" ]
   A="$BATS_TEST_TMPDIR/args"
   for f in --headless --no-first-run --disable-background-networking --disable-component-update --disable-sync \
     --disable-extensions --use-mock-keychain '--host-resolver-rules=MAP * ~NOTFOUND' --no-pdf-header-footer \
@@ -179,29 +182,72 @@ fake_browser() {  # BODY
     grep -qxF -e "$f" "$A"
   done
   [ -e "$BATS_TEST_TMPDIR/had-profile" ]
-  prof="$(sed -n 's/^--user-data-dir=//p' "$A")"
+  prof="$(profile_of)"
   [ -n "$prof" ]; [ ! -e "$prof" ]
 }
 
-@test "with no browser the build still succeeds, leaves no PDF and says how to make one" {
+@test "with no browser the build still succeeds, leaves no PDF and ends saying how to print one by hand" {
   : > "$R/posture-summary.pdf"
   run "$REPO/summary/build.sh" --name "Test Person"
   [ "$status" -eq 0 ]
   [ -f "$R/posture-summary.html" ]; [ ! -e "$R/posture-summary.pdf" ]
-  [[ "$output" == *"No PDF was made: no Chrome"* ]]
-  [[ "$output" == *"open $(cd "$R" && pwd -P)/posture-summary.html in any browser, then File → Print → Save as PDF"* ]]
+  [[ "$output" == *"No PDF was made: Google Chrome is not installed"* ]]
+  [ "${lines[${#lines[@]}-1]}" = "To get it, open $(cd "$R" && pwd -P)/posture-summary.html in any browser, then File → Print → Save as PDF." ]
 }
 
-@test "a browser that writes nothing or something that is not a PDF leaves no PDF, and says so" {
-  fake_browser ':'
+@test "a browser that fails, crashes or writes a partial file leaves no PDF; the last line says how to get one" {
+  for body in ':' 'echo "<html>not a pdf" > "$out"' 'printf "%%PDF-1.4 cut short" > "$out"' "$WHOLE; kill -ABRT \$\$"; do
+    fake_browser "$body"
+    run "$REPO/summary/build.sh" --detail --name "Test Person"
+    [ "$status" -eq 0 ]; [ ! -e "$R/posture-report.pdf" ]
+    [ ! -e "$(profile_of)" ]
+    [[ "${lines[${#lines[@]}-1]}" == "To get it, run fortkeep summary --detail in the Terminal app, outside your coding agent, or open "* ]]
+    case "$body" in
+      :) [[ "$output" == *"No PDF was made: Google Chrome wrote no PDF."* ]] ;;
+      *kill*) [[ "$output" == *"Google Chrome was stopped (signal ABRT): a coding agent's sandbox can do that."* ]] ;;
+      *) [[ "$output" == *"what Google Chrome wrote is not a whole PDF"* ]] ;;
+    esac
+  done
+}
+
+@test "a browser that hangs is stopped at the time limit" {
+  fake_browser 'sleep 30'
+  : > "$R/r.html"
+  start=$(date +%s)
+  FORTKEEP_PDF_TIMEOUT=1 run "$REPO/summary/pdf.sh" "$R/r.html"
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"Google Chrome did not finish within 1 seconds"* ]]
+  [ $(( $(date +%s) - start )) -lt 10 ]
+  [ ! -e "$(profile_of)" ]
+}
+
+@test "stopped from outside, the PDF step takes the browser and its profile folder with it" {
+  fake_browser "echo \$\$ > '$BATS_TEST_TMPDIR/browser-pid'; sleep 30"
+  : > "$R/r.html"
+  perl -e 'setpgrp; exec @ARGV' "$REPO/summary/pdf.sh" "$R/r.html" 2>/dev/null & w=$!
+  for _ in $(seq 50); do [ -s "$BATS_TEST_TMPDIR/browser-pid" ] && break; sleep 0.1; done
+  prof="$(profile_of)"; b="$(cat "$BATS_TEST_TMPDIR/browser-pid")"
+  [ -d "$prof" ]; [ -n "$b" ]
+  kill -TERM -- "-$w"
+  rc=0; wait "$w" || rc=$?
+  [ "$rc" -eq 143 ]
+  for _ in $(seq 20); do kill -0 "$b" 2>/dev/null || break; sleep 0.1; done
+  run kill -0 "$b"; [ "$status" -ne 0 ]
+  [ ! -e "$prof" ]
+}
+
+@test "a folder where the PDF goes is left alone and named" {
+  fake_browser "$WHOLE"
+  mkdir -p "$R/posture-summary.pdf"; : > "$R/posture-summary.pdf/keep"
   run "$REPO/summary/build.sh" --name "Test Person"
-  [ "$status" -eq 0 ]; [ ! -e "$R/posture-summary.pdf" ]
-  [[ "$output" == *"No PDF was made: Google Chrome wrote no PDF"* ]]
-  fake_browser 'echo "<html>not a pdf" > "$out"'
-  run "$REPO/summary/build.sh" --name "Test Person"
-  [ "$status" -eq 0 ]; [ ! -e "$R/posture-summary.pdf" ]
-  [[ "$output" == *"what Google Chrome wrote is not a PDF"* ]]
-  [ ! -e "$(sed -n 's/^--user-data-dir=//p' "$BATS_TEST_TMPDIR/args")" ]
+  [ "$status" -eq 0 ]
+  [ -f "$R/posture-summary.pdf/keep" ]; [ "$(ls -A "$R/posture-summary.pdf")" = keep ]
+  [[ "$output" == *"posture-summary.pdf is a folder"* ]]
+}
+
+@test "an unknown option is a usage error, not a results path" {
+  run "$REPO/summary/build.sh" --detial --name "Test Person"
+  [ "$status" -eq 2 ]; [[ "$output" == usage:* ]]
 }
 
 @test "--detail builds a report with each FAIL's evidence and note and each ACCEPTED reason, escaped; the summary has neither" {
@@ -214,9 +260,9 @@ fake_browser() {  # BODY
   grep -q 'Posture report (self-reported)' "$H"
   [ "$(line 'holds file names and paths from this Mac' "$A")" -lt "$(line '| Person |' "$A")" ]
   grep -q 'meant for the person and the people they trust' "$H"
-  grep -qF -- '- **BL-OS-02 · Firewall** · FAIL · fix: admin step' "$A"
-  grep -qF -- '  - Found: /Users/x/<b>&"q"' "$A"; grep -qF -- '  - Note: n<i>&"z"' "$A"
-  grep -qF -- '- **BL-RC-02 · Hook** · ACCEPTED · fix: script' "$A"; grep -qF -- '  - Reason: private reason' "$A"
+  grep -qF -- '- **BL-OS-02 · Firewall** · FAIL · Fix: admin step' "$A"
+  grep -qF -- '  - Found: /Users/x/\<b\>\&"q"' "$A"; grep -qF -- '  - Note: n\<i\>\&"z"' "$A"
+  grep -qF -- '- **BL-RC-02 · Hook** · ACCEPTED · Fix: script' "$A"; grep -qF -- '  - Reason: private reason' "$A"
   grep -qF '<span class="lbl">Found</span><p>/<wbr>Users/<wbr>x/<wbr>&lt;b&gt;&amp;&quot;q&quot;</p>' "$H"
   grep -qF '<span class="lbl">Note</span><p>n&lt;i&gt;&amp;&quot;z&quot;</p>' "$H"
   grep -qF '<span class="lbl">Reason</span><p>private reason</p>' "$H"
@@ -253,4 +299,26 @@ fake_browser() {  # BODY
   grep -qF '<p class="headline"><b>1 of 3 met</b>' "$H"
   grep -qF 'style="width:33.3%"' "$H"
   [ "$(grep -o 'class="pill [a-z]*"' "$H" | head -4 | tr '\n' ' ')" = 'class="pill fail" class="pill accepted" class="pill na" class="pill pass" ' ]
+}
+
+@test "what a check found can't become Markdown or HTML, or reorder the text around it" {
+  bad='![x](http://evil.example/a.png) <img src=http://evil.example/b> <script>x</script> [l](http://e) *b* `c` ~s~ a|b &amp;'
+  rlo="$(printf '\xe2\x80\xae')"
+  jq --arg b "$bad" --arg r "name${rlo}gpj.exe" '.results |= map(
+      if .id == "BL-OS-02" then .evidence = $b | .note = $r
+      elif .id == "BL-RC-02" then .note = $b
+      elif .id == "BL-OS-01" then .status = "ERROR" | .title = $b else . end)' "$R/results.json" > "$R/r.tmp" && mv "$R/r.tmp" "$R/results.json"
+  "$REPO/summary/build.sh" --detail --name "Test Person"
+  "$REPO/summary/build.sh" --name "Test Person"
+  for f in "$R/posture-report.md" "$R/posture-summary.md"; do
+    # each character that Markdown or HTML would act on arrives backslash-escaped: no tag, image, link or emphasis
+    grep -qF '!\[x\](http://evil.example/a.png) \<img src=http://evil.example/b\> \<script\>x\</script\> \[l\](http://e) \*b\* \`c\` \~s\~ a\|b \&amp;' "$f"
+    [ "$(grep -cE -e '(^|[^\\])(<img|<script|\[l\]|!\[)' "$f")" = 0 ]
+  done
+  A="$R/posture-report.md"; H="$R/posture-report.html"
+  grep -qF -- '  - Note: name(direction mark)gpj.exe' "$A"
+  grep -qF '<p>name(direction mark)gpj.exe</p>' "$H"
+  [ "$(grep -c "$rlo" "$A" "$H" | cut -d: -f2 | sort -u)" = 0 ]
+  grep -qF -- '· ERROR · Could not check' "$A"
+  grep -qF '<span class="pill error">ERROR</span><span class="tag">Could not check</span>' "$H"
 }
