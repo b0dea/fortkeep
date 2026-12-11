@@ -42,7 +42,7 @@ what's left to build is in [docs/ROADMAP.md](docs/ROADMAP.md).
 Everything under `checks/`, `fixes/`, `summary/` and `.claude/hooks/` runs on people's Macs:
 
 - macOS's own bash 3.2 and stock tools, plus `jq` (stock since macOS 15) and `perl`; `python3` only for the repo
-  scanner, `fixes/files/git-scan-new-files`.
+  scanner, `fixes/files/git-scan-new-files`, and the optional deep guard, `templates/deep-guard.py`.
 - `make test-stock` runs the tests with stock tools first on PATH; `TESTS=tests/x.bats` runs one file. An agent
   shouldn't set `PATH=…` itself: the development guard refuses it.
 - Both run the test files side by side, four at a time (`JOBS=2 make test` for fewer, `JOBS=1` for plain bats

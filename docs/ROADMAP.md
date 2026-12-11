@@ -17,6 +17,7 @@ What's left to build. What fortkeep doesn't stop yet is in the [threat model](th
 - **A repo sweep that resumes.** The sweep gets time for the repos there are, up to a limit. On a Mac with more
   repos than that covers, it should carry on where the last sweep stopped, so a few runs cover them all.
 - **More agents**, as they gain hooks that can carry the guards.
+- **One guard instead of two:** fold the template guard's protected-file rule into the deep guard.
 
 ## Follow-ups
 

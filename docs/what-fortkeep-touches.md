@@ -49,6 +49,9 @@ looks at. In short:
   passwords saved in it (a count; no password is opened).
 - **Folders that may hold leaked keys or cloned repos:** the top of your home folder, and `~/Desktop`,
   `~/Documents` and `~/Downloads` (BL-SE-03, GD-RC-01), plus your code folders (GD-RC-01 lists them).
+- **The optional deep guard** (`templates/deep-guard.py`, if you install it) reads its two local list files,
+  `/usr/local/lib/safe-chain-agent/protect.local` and `~/.config/fortkeep/guard.local`, and the files a command it
+  checks would run. It changes nothing.
 - **A folder you ask about:** `/scan` and `fortkeep scan` read the git repos in the one folder you name: their
   files (tracked or not, except node_modules), git hooks and commit history. Nothing from them runs.
 - **One thing you ask about:** `/investigate` and `fortkeep inspect` read facts about one process (its command line,

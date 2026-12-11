@@ -69,6 +69,10 @@ What changed in each release, for someone deciding whether to update. Each
 - **New command: `fortkeep inspect`.** The same facts in the Terminal: a process, a file or app (signature, SHA-256,
   which app downloaded it and from where), a launch item, every program listening for connections, or what was
   installed lately.
+- **An optional deeper agent guard.** `templates/deep-guard.py` runs beside the template guard for people who
+  let agents run without asking: it reads the scripts a command runs or writes, follows more ways around the Safe
+  Chain shims, keeps keychain and varlock secrets out of the agent's context, and protects git config, launch agents
+  and your own files from a local list. See `docs/deep-guard.md`.
 
 ## 0.1.8
 
