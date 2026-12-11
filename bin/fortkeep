@@ -215,7 +215,9 @@ agent() {
   # Fixes are refused in a mode that skips the person's own prompt (auto, accept-edits, bypass). Where that is the
   # person's default, start Claude Code in the mode that asks; its name changed from "default" to "manual".
   if [ "$name" = claude ]; then
-    modes="$(PATH="$FORTKEEP_USER_PATH" "$bin" --help 2>/dev/null | grep -A3 -e '--permission-mode')"
+    # The mode list runs from the option to its closing bracket; a wrapper that waits for input gets none, and 10 s.
+    modes="$(PATH="$FORTKEEP_USER_PATH" fortkeep_timeout 10 "$bin" --help 2>/dev/null </dev/null \
+      | awk '/--permission-mode/ { on = 1 } on { print } on && /\)/ { exit }')"
     case "$modes" in
       *'"manual"'*) PATH="$FORTKEEP_USER_PATH" exec "$bin" --permission-mode manual ;;
       *'"default"'*) PATH="$FORTKEEP_USER_PATH" exec "$bin" --permission-mode default ;;
