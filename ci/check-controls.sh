@@ -22,6 +22,7 @@ errors="$(jq -r '
   (.[] | select((str(.check) and .check != "") | not) | bad("check path must be a non-empty string")),
   (.[] | select((str(.teach) and .teach != "") | not) | bad("teach path must be a non-empty string")),
   (.[] | select(.fix != null and ((str(.fix) and .fix != "") | not)) | bad("fix path must be null or a non-empty string")),
+  (.[] | select(has("fix_note") and ((str(.fix_note) and .fix_note != "" and .fix != null) | not)) | bad("fix_note must be a non-empty string, on a control with a fix")),
   (.[] | select(has("urgent") and (.urgent | type) != "boolean") | bad("urgent must be true or false")),
   (.[] | select(.urgent == true and .fix != null) | bad("an urgent control can'"'"'t have a fix script")),
   (.[] | select(has("not_urgent_if") and ((str(.not_urgent_if) and .not_urgent_if != "") | not)) | bad("not_urgent_if must be a non-empty string")),

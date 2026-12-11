@@ -1,6 +1,7 @@
 #!/bin/bash -p
 # Weekly security check, run by the io.github.b0dea.fortkeep.weekly LaunchAgent: a KnockKnock scan when installed,
-# a full review with a notification naming anything that newly fails, then a Homebrew report. Like run.sh,
+# transcript redaction when the person turned it on, a full review with a notification naming anything that newly
+# fails, then a Homebrew report. Like run.sh,
 # it writes its reports (and reports/weekly-last, which dates the last review) from inside checks/.
 case $- in *p*) ;; *) exec /usr/bin/env -u BASH_ENV -u ENV /bin/bash -p "$0" "$@" ;; esac
 case "$0" in */*) here="${0%/*}" ;; *) here=. ;; esac
@@ -71,6 +72,19 @@ if app="$(fortkeep_app KnockKnock)"; then
     mv -f "$tmp" "$FORTKEEP_REPORTS/knockknock/latest.json"
   else
     rm -f "$tmp"; echo "KnockKnock scan failed or gave no JSON"
+  fi
+fi
+# Only with the person's opt-in (BL-SE-10's fix): redact secrets in coding agents' transcripts before the review
+# counts them. The review then passes, so a banner says what was redacted: each was readable until now and needs
+# revoking.
+if [ -e "$HOME/.config/fortkeep/transcript-scrub-weekly" ]; then
+  echo "Transcripts: redacting values that look like secrets"
+  if out="$(fortkeep_timeout 2400 "$FORTKEEP_REPO/fixes/files/transcript-scrub.sh" apply 1800)"; then
+    printf '%s\n' "$out"
+    n="$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/^Redacted \([0-9]*\) value.*/\1/p')"
+    [ "${n:-0}" -eq 0 ] || notify "Redacted $n value(s) that looked like secrets from your coding agents' transcripts. They were readable there until now: revoke the keys and tokens your agents saw, and make new ones. Counts per folder: ~/Library/Logs/fortkeep-weekly.log"
+  else
+    echo "transcript redaction failed (exit $?)"
   fi
 fi
 if ! /usr/bin/env PATH="$lp" "$FORTKEEP_REPO/checks/run.sh" --weekly; then notify "The weekly security review could not finish. The reason is in ~/Library/Logs/fortkeep-weekly.log. To run it yourself, $open_it"; exit 1; fi

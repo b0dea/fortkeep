@@ -26,6 +26,10 @@ looks at. In short:
 - **Stored logins:** BL-SE-09 looks in `~/.npmrc`, `~/.yarnrc.yml`, `~/.pypirc`, `~/.netrc`, `~/.cargo/credentials*`,
   `~/.git-credentials`, git's `credentials` file and `~/.docker/config.json` for a stored token or password, and
   asks git for its global `credential.helper`. It reports the file and key name only; no value is printed or kept.
+- **Agent transcripts:** BL-SE-10 reads the transcripts coding agents keep (Claude Code's `projects` folder in each
+  config folder, Claude Desktop's `local-agent-mode-sessions`, Codex's `sessions`, `archived_sessions` and
+  `history.jsonl`, OpenCode's `storage`) and counts values that look like secrets, per folder. No value, line or file
+  name is printed or kept.
 - **Coding agents' settings:** Claude Code (`~/.claude`, `~/.claude.json`'s MCP servers, the managed settings in
   `/Library/Application Support/ClaudeCode`), Codex (`~/.codex`, `/etc/codex/requirements.toml`), OpenCode, Zed,
   Cursor and the VS Code family's settings. The guards are sent test commands; nothing they would run is run.
@@ -60,7 +64,7 @@ release it installed under `~/.config/fortkeep/`. A review (`checks/run.sh`) wri
 | `reports/` in the fortkeep folder | settings (`config.json`), each run's `results.json`, the `latest` link, the posture summary, the KnockKnock scan, `weekly-last`, and `change-log.md` with every change a fix made |
 | `reports/.approvals/` | the agent hooks' record of each `Apply`, `Undo` or `Accept` answer; never touched by hand |
 | `accepted.json` and `private-paths` in the fortkeep folder | your accepted decisions and your private folders |
-| `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, and which signed release this Mac last ran and trusts |
+| `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, the transcript scan's last result and your choice of weekly transcript redaction (`transcript-scrub-weekly`), and which signed release this Mac last ran and trusts |
 | `~/.local/state/fortkeep/backups/` | a copy of each file a fix changed, so it can be undone |
 
 A fix writes only after you answer `Apply <ID>`, and logs what it did in `reports/change-log.md` with its undo:
@@ -72,6 +76,7 @@ A fix writes only after you answer `Apply <ID>`, and logs what it did in `report
 | BL-RC-02 | the scan hook at `~/.local/bin/git-scan-new-files`, hook entries in `~/.gitconfig`; the hook logs to `~/.local/var/log/git-scan.log`. Before a push it copies the files the push sends, from the commits, into a temporary folder it deletes when done |
 | BL-SE-06 | a gitleaks pre-commit hook entry in `~/.gitconfig` |
 | BL-AU-02 | the weekly LaunchAgent `~/Library/LaunchAgents/io.github.b0dea.fortkeep.weekly.plist`, logging to `~/Library/Logs/fortkeep-weekly.log` |
+| BL-SE-10 | each transcript file that holds a secret, rewritten in place (through a temporary file beside it) with the value replaced by `[REDACTED]` (no backup: it would keep the secrets, so this can't be undone), and `~/.config/fortkeep/transcript-scrub-weekly`, which makes the weekly check redact new ones; undo removes only that file |
 
 Admin changes are typed by you in the Terminal app, never by the agent. The lessons give them: for example the
 root-owned agent guard in `/usr/local/lib/safe-chain-agent/`, Claude Code's managed settings, Codex's
@@ -84,7 +89,8 @@ root-owned agent guard in `/usr/local/lib/safe-chain-agent/`, Claude Code's mana
 1. It refuses while a fix that installed something is still applied: the scan hook, the gitleaks hook, the Safe
    Chain start-up lines or the weekly job. Undo each in your agent first (`fortkeep agent`, then ask it to undo the
    fix and answer `Undo <ID>`), so the backup puts your files back. The editor setting from BL-RC-01 may stay: it
-   works without fortkeep.
+   works without fortkeep. So may BL-SE-10: what it redacted stays redacted, and its weekly redaction ends with the
+   weekly job and goes with `~/.config/fortkeep`.
 2. It prints the admin changes below. They don't need fortkeep and keep protecting the Mac without it. To remove
    them anyway, type them yourself in the Terminal app, and only those you made from a fortkeep lesson, not ones your
    organisation installed:
@@ -121,7 +127,8 @@ Checks are meant not to use the network, so a run says nothing about you to anyo
   it.
 - **`fortkeep ci-template`:** sends nothing; it prints a GitHub workflow. Once you add that to a repo, it runs on
   GitHub's machines, which fetch your repo and this fortkeep release from GitHub to scan it.
-- **The weekly check (`checks/weekly.sh`):** `brew update`, then `brew vulns`, which use Homebrew's own servers.
+- **The weekly check (`checks/weekly.sh`):** `brew update`, then `brew vulns`, which use Homebrew's own servers. With
+  BL-SE-10's weekly redaction on, it first redacts secrets in agent transcripts; that uses no network.
   When KnockKnock is installed, its scan runs with VirusTotal turned off (`-skipVT`).
 
 Nothing else is sent: no telemetry, no results, no file contents.
@@ -138,7 +145,8 @@ your answer later in System Settings → Privacy & Security → Files and Folder
 Not measured on a reference Mac yet. The checks run one after another, each stopped at its own time limit (the
 `timeout` of each control in `controls/controls.json`, or the default in `checks/run.sh`), and the run prints one
 progress line per check. Expect minutes rather than seconds. The slowest check, the repo sweep (GD-RC-01), runs in
-the weekly check; other reviews show its stored result.
+the weekly check; other reviews show its stored result. So does the transcript scan (BL-SE-10), which reads several
+GB of transcripts on a Mac whose agents see heavy use.
 
 ## "Stopped from outside"
 

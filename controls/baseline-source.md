@@ -196,7 +196,9 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
 - **SHOULD:** rotate on a schedule, not on an incident. Keys and tokens older than a year are
   probably in a backup, a transcript or a log somewhere.
 - **NICE:** AI-agent transcripts (`~/.claude/projects`, `~/.codex/sessions`, OpenCode's DB) contain
-  every secret you ever pasted. Scrub them weekly or exclude them from backups.
+  every secret a command ever printed. Exclude them from backups, and scrub them weekly: revoke what you find
+  first, as it was readable there. Not a MUST: it cleans up after a leak rather than blocking an attack, and
+  redaction rewrites transcripts for good.
 - **$ NICE:** two [YubiKeys](https://www.yubico.com/) (~$50 each) as GitHub / Google / 1Password
   second factors; passkeys where offered.
 

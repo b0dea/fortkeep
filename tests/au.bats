@@ -82,6 +82,7 @@ weekly_ran() {  # [STAMP] — weekly-last with that mtime (touch -t format), or 
 weekly_tree() {  # a copy of checks/ with two fake controls; FLIP=1 makes the second one FAIL
   W="$BATS_TEST_TMPDIR/w"; mkdir -p "$W/checks/fake"
   cp -R "$REPO/checks/lib" "$W/checks/"; cp "$REPO"/checks/*.sh "$W/checks/"
+  mkdir -p "$W/fixes/files"; cp "$REPO"/fixes/files/transcript-scrub* "$W/fixes/files/"  # BL-SE-10's weekly redaction
   printf '#!/bin/bash\necho "{\\"id\\":\\"BL-OS-01\\",\\"status\\":\\"PASS\\",\\"evidence\\":\\"\\",\\"note\\":\\"\\"}"\n' > "$W/checks/fake/a.sh"
   printf '#!/bin/bash\ns=PASS; [ -f "%s/flip" ] && s=FAIL\necho "{\\"id\\":\\"BL-OS-02\\",\\"status\\":\\"$s\\",\\"evidence\\":\\"\\",\\"note\\":\\"\\"}"\n' "$BATS_TEST_TMPDIR" > "$W/checks/fake/b.sh"
   echo '[{"id":"BL-OS-01","title":"FileVault on","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/a.sh"},{"id":"BL-OS-02","title":"Firewall on","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/b.sh"}]' > "$W/controls.json"
@@ -112,6 +113,15 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   echo '# edited' >> "$W/checks/lib/common.sh"; commit "$W"
   run "$W/checks/weekly.sh"; refused
   [[ "$output" == *"not on a signed release"* ]]; grep -q "not exactly a signed release" "$BATS_TEST_TMPDIR/notified"
+}
+@test "weekly.sh redacts agent transcripts only after the person turned weekly redaction on (BL-SE-10's fix)" {
+  weekly_tree
+  f="$HOME/.codex/sessions/r.jsonl"; mkdir -p "${f%/*}"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
+  mkdir -p "$HOME/.config/fortkeep"; echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
+  [[ "$output" == *"Redacted 1 value(s) in 1 transcript file(s)."* ]]; grep -q "revoke the keys and tokens your agents saw" "$BATS_TEST_TMPDIR/notified"
 }
 @test "weekly.sh notifies only about controls that newly fail, by title, and says how to open fortkeep" {
   # No FORTKEEP_NO_NOTIFY here: this test must observe the notification through the osascript stub.
