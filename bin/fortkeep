@@ -199,7 +199,7 @@ explain() {
 }
 
 agent() {
-  local name="${1:-}" bin="" a
+  local name="${1:-}" bin="" a modes
   case "$#:$name" in 0:|1:claude|1:codex|1:opencode) ;; *) die "usage: fortkeep agent [claude|codex|opencode]" ;; esac
   for a in ${name:-claude codex opencode}; do
     if bin="$(PATH="$FORTKEEP_USER_PATH" command -v "$a")"; then name="$a"; break; fi
@@ -212,6 +212,15 @@ agent() {
     opencode) echo "Its guard plugin loads by itself. Type /posture." ;;
   esac
   cd "$SELF" || die "could not open $SELF"
+  # Fixes are refused in a mode that skips the person's own prompt (auto, accept-edits, bypass). Where that is the
+  # person's default, start Claude Code in the mode that asks; its name changed from "default" to "manual".
+  if [ "$name" = claude ]; then
+    modes="$(PATH="$FORTKEEP_USER_PATH" "$bin" --help 2>/dev/null | grep -A3 -e '--permission-mode')"
+    case "$modes" in
+      *'"manual"'*) PATH="$FORTKEEP_USER_PATH" exec "$bin" --permission-mode manual ;;
+      *'"default"'*) PATH="$FORTKEEP_USER_PATH" exec "$bin" --permission-mode default ;;
+    esac
+  fi
   PATH="$FORTKEEP_USER_PATH" exec "$bin"
 }
 

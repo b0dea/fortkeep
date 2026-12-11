@@ -3,6 +3,12 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **`fortkeep agent` starts Claude Code in the mode that asks before each change.** Fixes are refused in auto,
+  accept-edits and bypass modes, so where one of those is your default, `/fix` could apply nothing until you
+  switched modes by hand.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed
