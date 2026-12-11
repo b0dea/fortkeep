@@ -27,7 +27,8 @@
 - **It explains.** Your coding agent ([Claude Code](https://code.claude.com/docs),
   [Codex](https://developers.openai.com/codex) or [OpenCode](https://opencode.ai)) goes through the results with you
   in plain words, most important first.
-- **It fixes, one change at a time.** Each fix runs only after you approve it, with a backup and an undo.
+- **It fixes, one change at a time.** Each fix runs only after you approve it, with a backup and an undo;
+  the one that redacts secrets keeps no copy of them, and says so before you approve it.
 
 It is not an antivirus, not device management and not a sandbox. The image above is sample output from a test
 fixture: real control titles and layout, with a short list. A real run checks every control and takes minutes.
@@ -124,7 +125,9 @@ unless you changed it yourself.
 
 - **The checks only read.** They report how the Mac is set up and change nothing.
 - **Every change needs your answer.** A fix runs only after you answer `Apply <ID>` for that one change. It keeps a
-  backup, has an undo, and is logged in `reports/change-log.md`.
+  backup, has an undo, and is logged in `reports/change-log.md`. The one exception is redacting secrets from agent
+  transcripts (BL-SE-10): a backup would keep them, so that redaction has none and can't be undone, and its question
+  says so.
 - **It never runs `sudo`.** Admin steps are commands you type yourself in the Terminal app, each ending with
   `sudo -k`.
 - **The agent's session is allow-listed.** In the fortkeep folder the agent may run only fortkeep's own scripts and

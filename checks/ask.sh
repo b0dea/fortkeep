@@ -34,14 +34,15 @@ jq -e --arg id "$1" --arg act "$2" --arg r "${3:-}" '
   map(select(.id == $id)) | first // error("unknown control")
   | if $act != "accept" and (.fix // "") == "" then error("no fix script") else . end
   | "\(.id) (\(.title))" as $what
+  # A fix that undo cannot wholly take back says so in its fix_note, in place of the promise that it can.
   | if $act == "apply" then
-      {question: "Apply the fix for \($what)? It runs fixes/macos/\(.id).sh apply, which you can undo.",
+      {question: "Apply the fix for \($what)? It runs fixes/macos/\(.id).sh apply, \(if .fix_note then "and you should know first: \(.fix_note)" else "which you can undo." end)",
        options: [{label: "Apply \(.id)", description: "Make this change now."},
                  {label: "Skip", description: "Leave \(.id) as it is and go to the next one."},
                  {label: "Stop fixing", description: "Stop here. Nothing else changes."}]}
     elif $act == "undo" then
-      {question: "Undo the fix for \($what)? It runs fixes/macos/\(.id).sh undo, which puts back what the fix changed.",
-       options: [{label: "Undo \(.id)", description: "Put it back as it was before the fix."},
+      {question: "Undo the fix for \($what)? It runs fixes/macos/\(.id).sh undo, \(if .fix_note then "and you should know first: \(.fix_note)" else "which puts back what the fix changed." end)",
+       options: [{label: "Undo \(.id)", description: (if .fix_note then "Undo what can be undone, as the question says." else "Put it back as it was before the fix." end)},
                  {label: "Keep it", description: "Leave the fix in place."}]}
     else
       {question: "Keep \($what) unmet as your own decision, with the reason \"\($r)\"? It shows as ACCEPTED, with that reason, from the next run.",

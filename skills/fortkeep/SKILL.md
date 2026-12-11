@@ -74,7 +74,8 @@ the person's choice · – NA doesn't apply. These five are the only symbols you
 ## 4. Fixing
 
 Don't fix anything from here, and don't run any command a lesson gives. Fixes run only inside fortkeep's guarded
-session, one at a time, each after the person's own answer, with a backup and an undo. Tell the person to type
+session, one at a time, each after the person's own answer, with a backup and an undo (except BL-SE-10's redaction, which keeps no copy of
+the secrets and can't be undone; its question says so). Tell the person to type
 `fortkeep agent` in the Terminal app, then `/fix` (in Codex, `$fix`).
 
 ## Scan a repo

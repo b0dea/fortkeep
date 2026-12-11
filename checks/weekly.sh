@@ -1,6 +1,7 @@
 #!/bin/bash -p
 # Weekly security check, run by the io.github.b0dea.fortkeep.weekly LaunchAgent: a KnockKnock scan when installed,
-# a full review with a notification naming anything that newly fails, then a Homebrew report. Like run.sh,
+# transcript redaction when the person turned it on, a full review with a notification naming anything that newly
+# fails, then a Homebrew report. Like run.sh,
 # it writes its reports (and reports/weekly-last, which dates the last review) from inside checks/.
 case $- in *p*) ;; *) exec /usr/bin/env -u BASH_ENV -u ENV /bin/bash -p "$0" "$@" ;; esac
 case "$0" in */*) here="${0%/*}" ;; *) here=. ;; esac
@@ -117,8 +118,35 @@ gate="$(fortkeep_release_gate "$FORTKEEP_REPO" 2>&1)" || refuse "${gate#REFUSED:
 # launchd's PATH is bare: the review inspects the person's login-shell PATH, or launchd's if that shell can't be
 # read. It only adds tools (brew): the commands this script runs still come from the system folders first.
 lp="$FORTKEEP_USER_PATH"
-out="$(fortkeep_shell_probe zsh-login 'printf "%s\n" "$PATH"; echo fortkeep-done')" && l="$(printf '%s\n' "$out" | awk '{p=l; l=$0} END{if (l == "fortkeep-done") print p}')"
-case "$l" in /*) lp="$l"; PATH="$PATH:$l" ;; esac
+probed() {  # TYPE COUNT VALUES... — prints the shell's COUNT values, one per line, or fails: output start-up files print
+  # around them is cut away, and a value with a newline in it makes the count wrong, so nothing is used
+  local type="$1" n="$2" out
+  shift 2
+  out="$(fortkeep_shell_probe "$type" "echo fortkeep-start; printf '%s\n' $*; echo fortkeep-done")" || return 1
+  printf '%s\n' "$out" | awk -v want="$n" '/^fortkeep-start$/ { on = 1; n = 0; next }
+    /^fortkeep-done$/ { if (on) ok = (n == want); on = 0; next } on { v[++n] = $0 }
+    END { if (!ok) exit 1; for (i = 1; i <= want; i++) print v[i] }'
+}
+folder() {  # VALUE — true when it names a folder: absolute, no control character, there
+  case "$1" in /*) ;; *) return 1 ;; esac
+  case "$1" in *[[:cntrl:]]*) return 1 ;; esac
+  [ -d "$1" ]
+}
+# The agents' config folders, when the person moved them (CLAUDE_CONFIG_DIR, CODEX_HOME): the review and the
+# transcript redaction then read the folders the agents use. The login shell reads ~/.zshenv, ~/.zprofile and ~/.zlogin;
+# most people set these in ~/.zshrc, which only an interactive shell reads, so its value wins when it names a folder.
+login="$(probed zsh-login 3 '"$PATH"' '"${CLAUDE_CONFIG_DIR:-}"' '"${CODEX_HOME:-}"')" || login=""
+l="$(printf '%s\n' "$login" | sed -n 1p)"
+case "$l" in /*) case "$l" in *[[:cntrl:]]*) ;; *) lp="$l"; PATH="$PATH:$l" ;; esac ;; esac
+if inter="$(probed zsh-interactive 2 '"${CLAUDE_CONFIG_DIR:-}"' '"${CODEX_HOME:-}"')"; then :; else
+  inter=""; echo "Agent config folders: an interactive zsh could not be read, so only the login shell's settings are used"
+fi
+for i in 1 2; do
+  v="$(printf '%s\n' "$inter" | sed -n "${i}p")"
+  folder "$v" || v="$(printf '%s\n' "$login" | sed -n "$((i + 1))p")"
+  folder "$v" || continue
+  if [ "$i" -eq 1 ]; then export CLAUDE_CONFIG_DIR="$v"; else export CODEX_HOME="$v"; fi
+done
 before="$(fails)"; before_err="$(errs)"
 if app="$(fortkeep_app KnockKnock)"; then
   mkdir -p "$FORTKEEP_REPORTS/knockknock"
@@ -127,6 +155,32 @@ if app="$(fortkeep_app KnockKnock)"; then
     mv -f "$tmp" "$FORTKEEP_REPORTS/knockknock/latest.json"
   else
     rm -f "$tmp"; echo "KnockKnock scan failed or gave no JSON"
+  fi
+fi
+# Only with the person's opt-in (BL-SE-10's fix): redact secrets in coding agents' transcripts before the review
+# counts them. The review then passes, so a banner says what was redacted: each was readable until now and needs
+# revoking.
+# The opt-in counts only as a plain file of the person's own, not a link, in a folder only they can write: anything
+# else at that path was not made by the fix, so it redacts nothing and says so in the log. (The test the notify
+# program gets, less its being a program.)
+own_plain_file() {  # FILE
+  fortkeep_plain_store "${1%/*}" "${1##*/}" && [ -f "$1" ] && [ -O "$1" ] && [ -O "${1%/*}" ] \
+    && [ -z "$(find "$1" "${1%/*}" -prune -perm +022 2>/dev/null)" ]
+}
+M="$HOME/.config/fortkeep/transcript-scrub-weekly"
+if { [ -e "$M" ] || [ -L "$M" ]; } && ! own_plain_file "$M"; then
+  echo "Transcripts: not redacted: $(fortkeep_tilde "$M") must be a file of yours, not a link, in a folder only you can write; BL-SE-10's fix writes it"
+elif [ -e "$M" ]; then
+  echo "Transcripts: redacting values that look like secrets"
+  if out="$(fortkeep_timeout 2400 "$FORTKEEP_REPO/fixes/files/transcript-scrub.sh" apply 1800)"; then
+    printf '%s\n' "$out"
+    # The last line names the kinds, never a value: "Redacted 3 value(s) in 2 transcript file(s): 2 GitHub token(s), ...".
+    said="$(printf '%s\n' "$out" | tail -n 1)"; n="$(printf '%s\n' "$said" | sed -n 's/^Redacted \([0-9]*\) value.*/\1/p')"
+    kinds="$(printf '%s\n' "$said" | sed -n 's/^Redacted [0-9]* value(s) in [0-9]* transcript file(s): \([^;]*\).*/\1/p')"
+    kinds="${kinds%.}"
+    [ "${n:-0}" -eq 0 ] || notify "Redacted $n value(s) that looked like secrets from your coding agents' transcripts ($kinds). They were readable there until now: revoke those keys and tokens, and make new ones. Details: ~/Library/Logs/fortkeep-weekly.log"
+  else
+    echo "transcript redaction failed (exit $?)"
   fi
 fi
 if ! /usr/bin/env PATH="$lp" "$FORTKEEP_REPO/checks/run.sh" --weekly; then

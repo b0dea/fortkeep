@@ -1,6 +1,6 @@
 # fortkeep
 
-> fortkeep is a security checkup for developer Macs that a coding agent runs with a person, in Claude Code, Codex or OpenCode. Read-only checks, written in bash for macOS's stock tools, compare the Mac with a practical baseline aimed at how developer Macs get compromised today: malicious packages, poisoned repos, agents running bad commands, and leaked secrets. The agent explains each result in plain language and fixes gaps only after the person approves that one change, with a backup and an undo. Guard hooks limit what the agent may do in a person's session. People's Macs run maintainer-signed releases. Not an antivirus, not device management, not a sandbox. Pre-1.0, macOS only.
+> fortkeep is a security checkup for developer Macs that a coding agent runs with a person, in Claude Code, Codex or OpenCode. Read-only checks, written in bash for macOS's stock tools, compare the Mac with a practical baseline aimed at how developer Macs get compromised today: malicious packages, poisoned repos, agents running bad commands, and leaked secrets. The agent explains each result in plain language and fixes gaps only after the person approves that one change, with a backup and an undo (except the redaction of secrets from agent transcripts, which keeps no copy of them). Guard hooks limit what the agent may do in a person's session. People's Macs run maintainer-signed releases. Not an antivirus, not device management, not a sandbox. Pre-1.0, macOS only.
 
 ## Use fortkeep
 

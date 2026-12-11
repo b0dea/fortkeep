@@ -91,6 +91,8 @@ log detections from other tests as well, such as the guard tests that read a fil
    - it sources `fixes/lib/fix.sh` and calls `fx_require_approval` first;
    - it backs up every file before writing it (`fx_backup`), seals the result (`fx_seal`), undoes with `fx_restore`
      and logs with `fx_log`;
+   - where a backup would keep what the fix removes (BL-SE-10 redacts secrets), it backs up only what undo can take
+     back, and the control's `fix_note` says what can't be undone: the approval question shows it;
    - exit codes: 0 done, 2 usage, 3 a manual step for the person (`MANUAL:`), 4 no approval, 5 nothing to undo, 6
      undo stopped because the files changed after the fix;
    - add its `prefix_rule(... decision="prompt" ...)` line to `.codex/rules/fortkeep.rules`, so Codex asks before it
@@ -142,7 +144,8 @@ holds file and folder names from your Mac. **Never report a vulnerability in a p
 ## What will not be accepted
 
 - **A check that changes the Mac**, uses the network or prints a secret.
-- **A fix with no backup, seal or undo**, or one that runs without an approval.
+- **A fix with no backup, seal or undo**, or one that runs without an approval. A redaction, whose backup would
+  keep what it removes, says so in its `fix_note` instead.
 - **A weakened test**: skipped, deleted, or an assertion edited to match current behaviour, or a fix that works by
   disabling a check.
 - **A whole malware marker** in any file, or an indicator with no public source.

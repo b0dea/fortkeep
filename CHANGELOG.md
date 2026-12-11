@@ -48,6 +48,12 @@ What changed in each release, for someone deciding whether to update. Each
 - **A detailed report for you or your IT.** `fortkeep summary --detail`, or `/summary` when you ask for it, adds what
   each check found for every item not met, and whether fortkeep fixes it, it needs an admin step or you follow a
   lesson. It holds file names and paths from your Mac, so it is for you and people you trust, not for sharing.
+- **A new optional control looks for secrets left in coding agents' transcripts** (BL-SE-10, NICE). When a command
+  prints a `.env` file or a token, coding agents keep it in their session files for good. The check
+  counts values that look like secrets in Claude Code's, Claude Desktop's and Codex's sessions, per folder and per kind, and never shows one. Its fix replaces them with
+  `[REDACTED]` and, with your yes, does so again before each weekly review. Nothing it redacts is backed up, since a
+  backup would keep the secrets, so it can't be undone; undo only turns the weekly redaction off. Revoke any secret
+  it finds: it was readable until then.
 
 ## 0.1.8
 

@@ -44,7 +44,8 @@ turning the tool off. Offer no fix for an ERROR. If the re-run gives a FAIL, han
 ## a) Script fix (`fix` is a path)
 
 1. In two or three sentences, explain what will change, using the teach file's "How to fix". In teach mode, add its
-   "What the agent is doing" line.
+   "What the agent is doing" line. If the control has a `fix_note`, say it plainly too: it is what undo can't put
+   back.
 2. Show the command, `fixes/macos/<ID>.sh apply`, and its undo, `fixes/macos/<ID>.sh undo`.
 3. Ask (see "Asking the person" in AGENTS.md) the question `checks/ask.sh <ID> apply` prints, unchanged: its options are
    `Apply <ID>`, `Skip`, `Stop fixing`. The answer `Apply <ID>` is what authorises the change; nothing else does, and

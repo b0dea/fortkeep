@@ -82,6 +82,7 @@ weekly_ran() {  # [STAMP] — weekly-last with that mtime (touch -t format), or 
 weekly_tree() {  # a copy of checks/ with two fake controls; FLIP=1 makes the second one FAIL
   W="$BATS_TEST_TMPDIR/w"; mkdir -p "$W/checks/fake"
   cp -R "$REPO/checks/lib" "$W/checks/"; cp "$REPO"/checks/*.sh "$W/checks/"
+  mkdir -p "$W/fixes/files"; cp "$REPO"/fixes/files/transcript-scrub* "$W/fixes/files/"  # BL-SE-10's weekly redaction
   printf '#!/bin/bash\necho "{\\"id\\":\\"BL-OS-01\\",\\"status\\":\\"PASS\\",\\"evidence\\":\\"\\",\\"note\\":\\"\\"}"\n' > "$W/checks/fake/a.sh"
   printf '#!/bin/bash\ns=PASS; [ -f "%s/flip" ] && s=FAIL\necho "{\\"id\\":\\"BL-OS-02\\",\\"status\\":\\"$s\\",\\"evidence\\":\\"\\",\\"note\\":\\"\\"}"\n' "$BATS_TEST_TMPDIR" > "$W/checks/fake/b.sh"
   echo '[{"id":"BL-OS-01","title":"FileVault on","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/a.sh"},{"id":"BL-OS-02","title":"Firewall on","layer":"baseline","level":"MUST","source":"§1","check":"checks/fake/b.sh"}]' > "$W/controls.json"
@@ -112,6 +113,67 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   echo '# edited' >> "$W/checks/lib/common.sh"; commit "$W"
   run "$W/checks/weekly.sh"; refused
   [[ "$output" == *"not on a signed release"* ]]; grep -q "not exactly a signed release" "$BATS_TEST_TMPDIR/notified"
+}
+@test "weekly.sh redacts agent transcripts only after the person turned weekly redaction on (BL-SE-10's fix), and names the kinds" {
+  weekly_tree
+  f="$HOME/.codex/sessions/rollout-a.jsonl"; mkdir -p "${f%/*}"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
+  mkdir -p "$HOME/.config/fortkeep"; echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
+  [[ "$output" == *"Redacted 1 value(s) in 1 transcript file(s): 1 GitHub token(s)."* ]]
+  grep -q "transcripts (1 GitHub token(s)). They were readable there until now: revoke those keys and tokens" "$BATS_TEST_TMPDIR/notified"
+}
+@test "weekly.sh redacts nothing when the opt-in is a link, a folder or a file others can write, and says so in its log" {
+  weekly_tree
+  f="$HOME/.codex/sessions/rollout-a.jsonl"; mkdir -p "${f%/*}" "$HOME/.config/fortkeep"; M="$HOME/.config/fortkeep/transcript-scrub-weekly"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$BATS_TEST_TMPDIR/elsewhere"
+  for kind in link folder writable; do
+    rm -rf "$M"
+    case "$kind" in link) ln -s "$BATS_TEST_TMPDIR/elsewhere" "$M" ;; folder) mkdir "$M" ;; writable) echo on > "$M"; chmod 666 "$M" ;; esac
+    run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
+    [[ "$output" == *"Transcripts: not redacted: ~/.config/fortkeep/transcript-scrub-weekly must be a file of yours"* ]]
+  done
+}
+@test "weekly.sh reads the agent config folder the person's login shell names, as their agents do" {
+  weekly_tree
+  printf 'export CLAUDE_CONFIG_DIR="%s"\n' "$HOME/.claude-work" >> "$HOME/.zlogin"
+  f="$HOME/.claude-work/projects/app/0b7c2f6e-3d4a-4e8b-9c1d-2a3b4c5d6e7f.jsonl"; mkdir -p "${f%/*}" "$HOME/.config/fortkeep"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
+}
+@test "weekly.sh reads the agent config folder set in the interactive shell's start-up file, where most people set it" {
+  weekly_tree
+  printf 'export CLAUDE_CONFIG_DIR="%s"\n' "$HOME/.claude-work" >> "$HOME/.zshrc"
+  f="$HOME/.claude-work/projects/app/0b7c2f6e-3d4a-4e8b-9c1d-2a3b4c5d6e7f.jsonl"; mkdir -p "${f%/*}" "$HOME/.config/fortkeep"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
+}
+@test "weekly.sh uses no shell value with a newline in it, keeps reading through output at logout, and logs an interactive shell it can't read" {
+  weekly_tree; mkdir -p "$HOME/a" "$HOME/b" "$HOME/.config/fortkeep"
+  f="$HOME/b/sessions/rollout-z.jsonl"; mkdir -p "${f%/*}"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  printf 'export CODEX_HOME="%s\n%s"\n' "$HOME/b" "$HOME/a" >> "$HOME/.zlogin"; echo 'echo bye' > "$HOME/.zlogout"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
+  # The same start-up files with one good value: the output at logout doesn't hide it.
+  printf 'export CODEX_HOME="%s"\n' "$HOME/b" >> "$HOME/.zlogin"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
+  [[ "$output" != *"an interactive zsh could not be read"* ]]
+  echo 'sleep 5' >> "$HOME/.zshrc"
+  FORTKEEP_SHELL_TIMEOUT=2 run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]
+  [[ "$output" == *"Agent config folders: an interactive zsh could not be read, so only the login shell's settings are used"* ]]
+}
+@test "weekly.sh uses no shell value with a control character in it, though it names a folder" {
+  weekly_tree; d="$(printf '%s/b\tx' "$HOME")"; mkdir -p "$HOME/.config/fortkeep"
+  f="$d/sessions/rollout-z.jsonl"; mkdir -p "${f%/*}"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  printf 'export CODEX_HOME="%s"\n' "$d" >> "$HOME/.zlogin"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
 }
 @test "weekly.sh notifies only about controls that newly fail, by title, and says how to open fortkeep" {
   # No FORTKEEP_NO_NOTIFY here: this test must observe the notification through the osascript stub.
