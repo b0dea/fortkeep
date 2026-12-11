@@ -292,6 +292,13 @@ EOF
   [[ "$output" == *"ran claude in $T with 0 args"* ]]
 }
 
+@test "agent starts Claude Code in the mode that asks before each change, by the name this version gives it" {
+  for m in manual default; do
+    stub claude "if [ \"\$1\" = --help ]; then printf '  --permission-mode <mode>  Permission mode\\n     (choices: \"acceptEdits\", \"auto\",\\n     \"$m\", \"plan\")\\n'; else echo \"ran claude with \$*\"; fi"
+    run D agent claude; [ "$status" -eq 0 ]; [[ "$output" == *"ran claude with --permission-mode $m"* ]]
+  done
+}
+
 @test "agent with no name starts the first agent installed, and refuses when none is" {
   stub opencode 'echo "ran opencode in $PWD"'
   PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin" run D agent
