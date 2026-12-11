@@ -64,6 +64,15 @@ To protect your own scripts and launch jobs, copy `templates/guard.local.example
 label prefix with at least two dots. A line it can't read makes it refuse every command, with the line number, until
 you fix it.
 
+A third kind of line, `ask` and a path or glob, lets an agent change a protected file with your approval. When
+Claude Code's Write, Edit, MultiEdit or NotebookEdit tool changes such a file, and being protected is the only thing
+wrong with the edit, Claude Code shows you the edit and waits for your yes or no instead of refusing it. Shell
+commands that write the file, Codex, and a call that also touches another protected file are still refused. An
+`ask` line doesn't protect a file by itself, and it can't name the guard, its lists, the managed settings,
+`~/.config/fortkeep`, a shell startup file, `~/.ssh` or LaunchAgents: a list that tries is refused. It is meant
+for agent settings such as `~/.claude/settings.json`. If your managed settings deny edits to those files, change
+that rule to an ask rule, `"permissions": {"ask": ["Edit(~/.claude/settings.json)"]}`, or the deny still wins.
+
 ## Why was something blocked?
 
 The agent shows the guard's reason, which starts with `agent-guard (Safe Chain): blocked — this command …` and says

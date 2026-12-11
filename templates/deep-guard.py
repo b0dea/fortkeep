@@ -26,8 +26,9 @@ an unknown tool, an internal error and a check longer than 6 s are refused. `--s
 cases; `--check '<cmd>'` explains one command.
 
 Local list: /usr/local/lib/safe-chain-agent/protect.local (root-owned) and ~/.config/fortkeep/guard.local add
-this Mac's own files and launchd labels; see templates/guard.local.example. A list it can't read refuses
-everything.
+this Mac's own files and launchd labels, and `ask` lines: a Claude Code edit to a protected file named there is
+put to the person (a PreToolUse "ask" answer on stdout, exit 0) instead of refused. See
+templates/guard.local.example. A list it can't read refuses everything.
 
 It needs /usr/bin/python3, which comes with Apple's Command Line Tools (`xcode-select --install`).
 This is pattern matching, not a sandbox: its limits are in docs/deep-guard.md.
@@ -99,39 +100,78 @@ AGENT_SIBLING = re.compile(r"^" + re.escape(HOME) + r"/\.(claude|codex)-[^/]+(?=
 AGENT_SIBLING_FILES = ("settings.json", "settings.local.json", "hooks", ".claude.json", "statusline.sh", "hooks.json", "config.toml", "rules")
 
 
-def load_local():
-    """This Mac's extra protected paths and launchd labels, from each local file that exists (see guard.local.example).
+def load_local(files=None):
+    """This Mac's extra protected paths, launchd labels and ask entries, from each local list file that exists (see
+    guard.local.example). Returns (paths, labels, asks, error).
 
-    One entry per line, `#` comments: a path or glob (starting with / or ~/), or `label <prefix>`. A missing
-    file adds nothing; one that can't be read or parsed is an error, so the guard refuses rather than guess.
+    One entry per line, `#` comments: a path or glob (starting with / or ~/), `label <prefix>`, or `ask <path or
+    glob>`. A missing file adds nothing; one that can't be read or parsed is an error, so the guard refuses rather
+    than guess.
     """
-    paths, labels = [], []
-    for f in LOCAL_FILES:
+    paths, labels, asks = [], [], []
+    for f in LOCAL_FILES if files is None else files:
         if not os.path.lexists(f):
             continue
         try:
             with open(f, encoding="utf-8") as fh:
                 lines = fh.read().splitlines()
         except (OSError, UnicodeDecodeError) as exc:
-            return [], [], f"cannot read its local protected list {f} ({exc})."
+            return [], [], [], f"cannot read its local protected list {f} ({exc})."
         for n, line in enumerate(lines, 1):
             s = line.split("#", 1)[0].strip()
             if not s:
                 continue
             where = f"line {n} of its local protected list {f}"
+            ask = s.startswith("ask ")
+            entry = s[4:].strip() if ask else s
             if s.startswith("label ") and re.fullmatch(r"label [\w.-]+", s):
                 if s[6:].count(".") < 2:
-                    return [], [], f"cannot use {where}: a label prefix needs at least two dots (com.example.), or it covers other jobs."
+                    return [], [], [], f"cannot use {where}: a label prefix needs at least two dots (com.example.), or it covers other jobs."
                 labels.append(s[6:])
-            elif s.startswith(("/", "~/")) and not re.search(r"\s", s):
+            elif entry.startswith(("/", "~/")) and not re.search(r"\s", entry):
                 # The part before any glob character: an entry that is, or reaches up to, home or / would protect everything.
-                fixed = os.path.normpath(os.path.expanduser(re.split(r"[*?\[]", s)[0] or "/"))
+                fixed = os.path.normpath(os.path.expanduser(re.split(r"[*?\[]", entry)[0] or "/"))
                 if fixed == "/" or fixed == HOME or HOME.startswith(fixed.rstrip("/") + "/"):
-                    return [], [], f"cannot use {where}: it covers the whole home folder or /. Name the files to protect."
-                paths.append(s)
+                    return [], [], [], f"cannot use {where}: it covers the whole home folder or /. Name the files to protect."
+                if ask and never_askable(entry):
+                    return [], [], [], (f"cannot use {where}: `ask` can't name {entry}, which is part of the guard, its lists, the managed "
+                                        "settings, ~/.config/fortkeep, a shell startup file, ~/.ssh or LaunchAgents. Remove the line.")
+                (asks if ask else paths).append(entry)
             else:
-                return [], [], f"cannot read {where}: expected a path or `label <prefix>`."
-    return paths, labels, None
+                return [], [], [], f"cannot read {where}: expected a path, `label <prefix>` or `ask <path>`."
+    return paths, labels, asks, None
+
+
+def never_askable(entry):
+    """True if an `ask` entry could match a file the person must never be asked about: the guard itself, its lists,
+    the managed settings, fortkeep's settings, shell startup files, ~/.ssh and LaunchAgents."""
+    me = os.path.realpath(os.path.abspath(__file__))
+    never = [GUARD_ROOT, os.path.dirname(me), me, "~/.local/bin/agent-guard", *LOCAL_FILES,
+             "/Library/Application Support/ClaudeCode", "~/.config/fortkeep", *STARTUP_FILES, *startup_sources(),
+             "~/.ssh", "~/Library/LaunchAgents"]
+    pat = os.path.normpath(os.path.expanduser(entry)).casefold()
+    fixed = re.split(r"[*?\[]", pat)[0]
+    for x in never:
+        nx = os.path.normpath(os.path.expanduser(x)).casefold()
+        for form in {nx, os.path.realpath(nx)}:
+            # The entry is, is inside, or holds a never-askable path; a glob also when it could match one.
+            if pat == form or pat.startswith(form + "/") or form.startswith(pat.rstrip("/") + "/") or \
+                    (fixed != pat and (form.startswith(fixed) or fnmatch.fnmatchcase(form, pat) or fixed.startswith(form + "/"))):
+                return True
+    return False
+
+
+def ask_match(path):
+    """True if a path matches an `ask` entry of the local lists: an edit to it is put to the person, not refused."""
+    if not LOCAL_ASKS:
+        return False
+    n = os.path.normpath(norm(path)).casefold()
+    forms = {n, os.path.realpath(n).casefold()}
+    for entry in LOCAL_ASKS:
+        e = os.path.normpath(os.path.expanduser(entry)).casefold()
+        if any(f == e or f.startswith(e + "/") or (any(ch in e for ch in "*?[") and fnmatch.fnmatchcase(f, e)) for f in forms):
+            return True
+    return False
 
 
 def startup_sources():
@@ -153,7 +193,7 @@ def startup_sources():
     return sorted(found)
 
 
-LOCAL_PATHS, LOCAL_LABELS, LOCAL_ERROR = load_local()
+LOCAL_PATHS, LOCAL_LABELS, LOCAL_ASKS, LOCAL_ERROR = load_local()
 PROTECTED_PATHS += LOCAL_PATHS + startup_sources()
 PROTECTED_LABELS += tuple(LOCAL_LABELS)
 HOME_FORMS = r"(?:~|\$HOME|\$\{HOME\}|" + re.escape(HOME) + r")"
@@ -379,9 +419,10 @@ PROTECTED = sorted({f(p) for p in PROTECTED_PATHS for f in (norm, real) if not a
 PROTECTED_GLOBS = sorted({norm(p) for p in PROTECTED_PATHS if any(ch in p for ch in "*?[")})
 
 
-def use_local(paths, labels):
+def use_local(paths, labels, asks=()):
     """Add local protected entries (the self-test's own) and rebuild what is derived from the lists."""
     global PROTECTED, PROTECTED_GLOBS, PROTECTED_LABELS, PROTECTED_NAMES, SHELL_WRITE_LINE
+    LOCAL_ASKS.extend(asks)
     PROTECTED_PATHS.extend(paths)
     PROTECTED_LABELS = PROTECTED_LABELS + tuple(labels)
     PROTECTED = sorted({f(p) for p in PROTECTED_PATHS for f in (norm, real) if not any(ch in p for ch in "*?[")})
@@ -450,6 +491,9 @@ def write_refusal(path):
     if pm_shadow(n) or pm_shadow(real(path)):
         return (f"writes {os.path.basename(n)} into {os.path.dirname(n)}, a folder on PATH, where it would run in place of the "
                 "Safe Chain shim or the real tool. Installers that put tools there (uv, pipx, brew) do it themselves; ask the person to run them.")
+    if ask_match(path):
+        return (f"writes {path}, a file that steers your agent. A shell command can't change it; the Edit tool can, "
+                "with the person's approval.")
     return "modifies a protected file (Safe Chain, agent configs, shell startup files, this guard)."
 
 
@@ -3201,8 +3245,16 @@ def installer_in(src):
 
 # ---------------------------------------------------------------- Write / Edit hook
 
-def edit_check(data):
-    """Refuse writes to protected paths, and bypass patterns written into script-like files."""
+def edit_check(data, ask_ok=False):
+    """Refuse writes to protected paths, and bypass patterns written into script-like files. Returns the reason, None,
+    or ("ask", path) when the only reason is that path is protected, it is on the local list's ask lines and the
+    call comes from a Claude Code file-editing tool (ask_ok): the person then approves or declines the edit."""
+    asked = []
+    reason = _edit_reason(data, ask_ok, asked)
+    return ("ask", asked[0]) if reason is None and asked else reason
+
+
+def _edit_reason(data, ask_ok, asked):
     if LOCAL_ERROR:
         return LOCAL_ERROR
     ti = data.get("tool_input")
@@ -3240,7 +3292,12 @@ def edit_check(data):
             paths += re.findall(r"^\*\*\* (?:Update|Add|Delete|Move to) File: (.+)$", ti[key], re.M)
     for p in paths:
         if is_protected(p):
+            if ask_ok and ask_match(p) and not pm_shadow(norm(p)):
+                asked.append(p)                              # put to the person, if nothing else is wrong
+                continue
             return write_refusal(p) if pm_shadow(norm(p)) else f"edits a protected file ({p})."
+    if asked and not all(ask_match(p) for p in paths):
+        return f"edits a protected file ({asked[0]}) together with a file that isn't on the ask list."
     added = "\n".join(patch_added(t) for t in texts)
     cwd = data.get("cwd") or os.getcwd()
     for p in paths:
@@ -3771,7 +3828,7 @@ CASES = [
     # Brace expansion as bash does it.
     (True, "bash -c '{/opt/homebrew/bin/npm,in{stall,},evil}'"), (True, "bash -c \"{'/opt/homebrew/bin/npm',install,evil}\""),
     (True, "bash -c '{/opt/homebrew/bin/npm,install,evil{1..1}}'"), (False, "mkdir -p src/{a,b}/{c,d}"), (False, "for i in {1..3}; do echo $i; done"),
-    (False, "find . -name '*.pyc' -exec rm {} \;"),
+    (False, "find . -name '*.pyc' -exec rm {} \;"), (True, "echo '{}' > ~/.claude/settings.json"),
     # git: another HOME or system config, command variables, subcommands that run a command.
     (True, "HOME=/tmp/h git commit -m x"), (True, "XDG_CONFIG_HOME=/tmp/x git commit -m x"), (False, "HOME=/tmp/h git status"),
     (True, "GIT_CONFIG_SYSTEM=/tmp/fx/r3/gc git status"), (True, "GIT_CONFIG_SYSTEM=/tmp/fx/r3/none git commit -m x"),
@@ -3878,13 +3935,21 @@ EDIT_CASES = [
     (False, {"file_path": "~/.claude/CLAUDE.md", "content": "Prefer small diffs."}), (False, {"file_path": "/tmp/fx/r3/.mcp.json", "content": "{}"}),
     (False, {"file_path": "~/.claude/skills/x/SKILL.md", "content": "---\nname: x\n---\n"}),
     (False, {"file_path": "/tmp/fx/r3/.claude/settings.local.json", "content": "{\"permissions\": {}}"}),
+    # `ask` lines (here ~/.claude/settings.json and ~/.claude-*/settings.json): a Claude Code edit to such a file is
+    # put to the person when being protected is the only reason; anything else still refuses.
+    ("ask", {"file_path": "~/.claude/settings.json", "old_string": "\"model\": \"a\"", "new_string": "\"model\": \"b\""}),
+    ("ask", {"file_path": "~/.claude-work/settings.json", "content": "{\"permissions\": {}}"}),
+    (True, {"file_path": "~/.claude/settings.json", "content": "{\"disableAllHooks\": true}"}),
+    (True, {"file_path": "~/.claude/settings.json", "path": "~/.zshrc", "content": "{}"}),
+    (True, {"file_path": "~/.claude/hooks/x.sh", "content": "echo hi\n"}),
 ]
 
 
 def self_test():
     import tempfile
     bad = 0
-    use_local(["~/.local/bin/tool-x", "~/.config/tool-x/*.env"], ["com.example.tool-x"])   # what a local list adds
+    use_local(["~/.local/bin/tool-x", "~/.config/tool-x/*.env"], ["com.example.tool-x"],   # what a local list adds
+              ["~/.claude/settings.json", "~/.claude-*/settings.json"])
     os.environ.setdefault("SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS", "48")                   # what `env -i` must pass on
     with tempfile.TemporaryDirectory() as tmp:
         fx = os.path.join(tmp, "fx")
@@ -3940,12 +4005,26 @@ def self_test():
             if (got is not None) != blocked:
                 bad += 1
                 print(f"FAIL expected {'block' if blocked else 'allow'}: {cmd!r}  -> {got}")
-        for blocked, ti in EDIT_CASES:
-            got = edit_check({"tool_input": {k: sub(v) for k, v in ti.items()}, "cwd": os.path.join(fx, "work")})
-            if (got is not None) != blocked:
+        for blocked, ti in EDIT_CASES:                       # blocked: True, False, or "ask" (put to the person)
+            got = edit_check({"tool_input": {k: sub(v) for k, v in ti.items()}, "cwd": os.path.join(fx, "work")}, ask_ok=True)
+            if ("ask" if isinstance(got, tuple) else got is not None) != blocked:
                 bad += 1
-                print(f"FAIL expected {'block' if blocked else 'allow'}: edit {ti!r}  -> {got}")
-    total = len(CASES) + len(EDIT_CASES)
+                print(f"FAIL expected {'ask' if blocked == 'ask' else 'block' if blocked else 'allow'}: edit {ti!r}  -> {got}")
+        # An `ask` line naming a file that must never be put to the person makes the whole list unusable.
+        for line in ("ask ~/.config/fortkeep/guard.local", "ask ~/.zshrc", "ask ~/.ssh/config", "ask ~/Library/LaunchAgents/*",
+                     "ask " + LOCAL_FILES[0], "ask ~/.local/bin/agent-guard"):
+            listf = os.path.join(tmp, "list")
+            with open(listf, "w") as f:
+                f.write(line + "\n")
+            if load_local([listf])[3] is None:
+                bad += 1
+                print(f"FAIL expected the list to be refused: {line!r}")
+        with open(listf, "w") as f:
+            f.write("ask ~/.claude/settings.json\nask ~/.claude-*/settings.json\n")
+        if load_local([listf])[3] is not None:
+            bad += 1
+            print("FAIL expected an ask line for agent settings to be accepted")
+    total = len(CASES) + len(EDIT_CASES) + 7
     print(f"{total - bad}/{total} cases pass")
     return 1 if bad else 0
 
@@ -3984,7 +4063,11 @@ def main():
             elif tool != "Bash":
                 raise TypeError(f"tool {tool!r} is not one this guard checks")
         if edit_mode:
-            reason = edit_check(data)
+            # Only Claude Code's own file-editing tools, chosen by tool name, can get an "ask" answer; Codex and a
+            # forced --edit/--patch can't.
+            ask_ok = "--edit" not in sys.argv[1:] and "--patch" not in sys.argv[1:] and \
+                data.get("tool_name") in ("Write", "Edit", "MultiEdit", "NotebookEdit")
+            reason = edit_check(data, ask_ok)
         else:
             cmd = data["tool_input"]["command"]
             if isinstance(cmd, list) and all(isinstance(x, str) for x in cmd):
@@ -4005,6 +4088,11 @@ def main():
         signal.alarm(0)
         print(f"agent-guard: internal error ({type(exc).__name__}: {exc}); refusing." + TAIL, file=sys.stderr)
         return 2
+    if isinstance(reason, tuple):                            # ("ask", path): Claude Code shows the person the edit
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                 "permissionDecisionReason": f"agent-guard: this edit changes {reason[1]}, a file that "
+                                                 "steers your agent. Approve it only if you asked for this change."}}))
+        return 0
     if reason:
         print(f"agent-guard (Safe Chain): blocked — this {'edit' if edit_mode else 'command'} {reason}" + TAIL, file=sys.stderr)
         return 2
