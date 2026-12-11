@@ -457,13 +457,27 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   sweep; [ "$(field status)" = ERROR ]; [[ "$(field evidence)" == *"Command Line Tools"* ]]
   [[ "$(field note)" == *"xcode-select --install"* ]]; [ ! -e "$HOME/.config/fortkeep/repo-sweep.json" ]
 }
-@test "GD-RC-01 a code folder macOS won't let it read is ERROR naming it, not a PASS" {
+@test "GD-RC-01 a code folder it can't read is ERROR naming it, not a PASS; the weekly job, kept out by macOS privacy, sweeps the rest and the next review sweeps it all" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"
-  repo "$HOME/dev/app"; mkdir -p "$HOME/Downloads"; chmod 000 "$HOME/Downloads"
+  repo "$HOME/dev/app"; repo "$HOME/Downloads/got"; chmod 000 "$HOME/Downloads"
   sweep; chmod 755 "$HOME/Downloads"
   [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
-  rm -rf "$HOME/dev"; chmod 000 "$HOME/Downloads"
-  sweep; chmod 755 "$HOME/Downloads"
+  chmod +a "everyone deny list" "$HOME/Downloads"   # as macOS privacy leaves a background job: its own folder, yet not listable
+  chk GD-RC-01; o="$output"; sweep; chmod -N "$HOME/Downloads"
+  [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged" ]
+  [[ "$(field note)" == "Not looked in, as macOS keeps the weekly job out: ~/Downloads"* ]]
+  output="$o"; [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
+  # The next run of any other kind completes that sweep with the folder it left out, once: the result is stored whole.
+  chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago; ~/Downloads swept now)" ]
+  chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago)" ]
+  # A weekly run that could read no code folder at all says so; the run that completes it gives the answer there is.
+  rm -rf "$HOME/dev"; kept_out() { chmod +a "everyone deny list" "$HOME/Downloads"; sweep; chmod -N "$HOME/Downloads"; }
+  kept_out; [ "$(field status)" = NA ]; [[ "$(field note)" == "Looked in: none it could read. Not looked in, as macOS keeps the weekly job out: ~/Downloads"* ]]
+  chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago; ~/Downloads swept now)" ]
+  kept_out; gap "$HOME/Downloads/got"
+  chk GD-RC-01; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"/Downloads/got:postcss.config.js"* ]]
+  rm -f "$HOME/.config/fortkeep/repo-sweep.json"; chmod 000 "$HOME/Downloads"
+  chk GD-RC-01; chmod 755 "$HOME/Downloads"
   [ "$(field status)" = ERROR ]; [ "$(field evidence)" = "Could not read every code folder" ]
 }
 @test "GD-RC-01 a payload marker fails; a lone agent config doesn't; an auto-run task without a loader is only noted" {

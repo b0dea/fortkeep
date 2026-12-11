@@ -103,6 +103,7 @@ fortkeep_extensions_readable() {  # BROWSER PROFILE_DIR — fails when the exten
   if [ "$1" = Firefox ]; then
     [ ! -e "$2/extensions.json" ] || jq -e . "$2/extensions.json" >/dev/null 2>&1
   else
+    ! fortkeep_kept_out_of "$2" || return 1  # kept out of the profile, its Extensions folder would look absent
     [ ! -e "$2/Extensions" ] || { [ -d "$2/Extensions" ] && [ -r "$2/Extensions" ] && [ -x "$2/Extensions" ]; }
   fi
 }

@@ -60,7 +60,7 @@ release it installed under `~/.config/fortkeep/`. A review (`checks/run.sh`) wri
 | `reports/` in the fortkeep folder | settings (`config.json`), each run's `results.json`, the `latest` link, the posture summary, the KnockKnock scan, `weekly-last`, and `change-log.md` with every change a fix made |
 | `reports/.approvals/` | the agent hooks' record of each `Apply`, `Undo` or `Accept` answer; never touched by hand |
 | `accepted.json` and `private-paths` in the fortkeep folder | your accepted decisions and your private folders |
-| `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, and which signed release this Mac last ran and trusts |
+| `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, each check's last answer (`last-answers.json`, for the weekly job), and which signed release this Mac last ran and trusts |
 | `~/.local/state/fortkeep/backups/` | a copy of each file a fix changed, so it can be undone |
 
 A fix writes only after you answer `Apply <ID>`, and logs what it did in `reports/change-log.md` with its undo:
@@ -136,6 +136,13 @@ The first run may make macOS ask whether your terminal or agent app may open the
 **Downloads** folders. BL-SE-03 looks there for leaked key files, and GD-RC-01 for cloned repos. Allowing it lets
 those checks finish. If you decline, they report ERROR for that folder, and nothing else changes. You can change
 your answer later in System Settings → Privacy & Security → Files and Folders.
+
+The weekly job runs in the background, where macOS gives it no such prompt and keeps it out of those three folders and
+of the browsers' data, whatever your terminal may read. For the checks that need them (the four browser profile
+checks and BL-SE-03), the weekly job keeps the answer of the last review that could read them in full, with its date,
+for 35 days or until an update changes the check; after that it reports ERROR and asks you to type `fortkeep check`
+in the Terminal app. Its repo sweep covers the code folders it can read and names Desktop and Downloads as not looked
+in; the next review from a terminal or an agent sweeps them too.
 
 ## How long a run takes
 

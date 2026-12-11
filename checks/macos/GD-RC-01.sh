@@ -13,7 +13,7 @@ safe() { fortkeep_plain_store "${STORE%/*}" repo-sweep.json repo-sweep.json.tmp;
 SCAN="$FORTKEEP_REPO/fixes/files/git-scan-new-files"
 # A stored result counts only for the scanner that made it: after an update that changes what it flags, sweep again.
 scanner="$(/usr/bin/shasum -a 256 < "$SCAN" 2>/dev/null | cut -d' ' -f1)"
-r=""
+r=""; only=""; weekly=""
 if [ -z "${FORTKEEP_WEEKLY_RUN:-}" ] && { [ -e "$STORE" ] || [ -L "$STORE" ]; }; then
   safe || { fortkeep_result "$ID" ERROR "The stored result of the weekly repo sweep isn't a plain file in a plain folder" "$(fortkeep_tilde "$STORE") or its folder is a symlink or not a file: look at it, then delete it so the next review sweeps again"; exit 0; }
   r="$(jq -ce 'select((.status | IN("PASS", "FAIL", "NA", "ERROR")) and (.evidence | type == "string")
@@ -29,29 +29,56 @@ if [ -n "$r" ]; then
   [ "$age" -ge -86400 ] || { fortkeep_result "$ID" ERROR "The stored result of the weekly repo sweep is dated in the future" "$(fortkeep_tilde "$STORE") is not a result this Mac's clock could have made; the weekly security check (BL-AU-02) writes it again"; exit 0; }
   days=$(( age > 0 ? age / 86400 : 0 ))
   [ "$days" -le 8 ] || { fortkeep_result "$ID" FAIL "The weekly sweep hasn't run: the last one is $days days old" "Check that the weekly security check runs (BL-AU-02)"; exit 0; }
-  fortkeep_result "$ID" "$(jq -r '.status' <<<"$r")" "$(jq -r '.evidence' <<<"$r") (weekly sweep, $days day(s) ago)" "$(jq -r '.note' <<<"$r")"
-  exit 0
+  # The weekly job runs in the background, where macOS keeps it out of Desktop and Downloads. A sweep that found
+  # nothing in the rest is completed here: this run sweeps only the code folders that one left out.
+  only="$(jq -r 'select(.status != "FAIL") | .left // ""' <<<"$r")"; weekly="$r"
+  if [ -z "$only" ]; then
+    fortkeep_result "$ID" "$(jq -r '.status' <<<"$r")" "$(jq -r '.evidence' <<<"$r") (weekly sweep, $days day(s) ago)" "$(jq -r '.note + (.left_note // "")' <<<"$r")"
+    exit 0
+  fi
 fi
 finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it for the runs until the next weekly one
   local out note="${3:-}"
+  # Completing a weekly sweep: nothing in the folders it left out means its result stands, now for those folders too
+  # (stored so, with its own date: later runs this week don't sweep them again). When the weekly run found no repo at
+  # all, this run's answer is the one there is. A failure to sweep them is reported and the weekly result stays stored.
+  # A finding goes on, as any other.
+  if [ -n "$only" ]; then
+    case "$1" in
+      PASS|NA)
+        local ws ev wn
+        ws="$(jq -r '.status' <<<"$weekly")"; ev="$(jq -r '.evidence' <<<"$weekly")"; wn="$(jq -r '.note' <<<"$weekly")"
+        if [ "$ws" = NA ] && [ "$1" = PASS ]; then ws=PASS; ev="$2"; wn="$note"; fi
+        case "$wn" in *"a private folder was excluded"*) ;; *) wn="$wn$skipped"; wn="${wn# }" ;; esac
+        { safe && jq -c --arg s "$ws" --arg e "$ev" --arg n "$wn" '{status: $s, evidence: $e, note: $n, time, scanner}' <<<"$weekly" > "$STORE.tmp" \
+          && mv -f "$STORE.tmp" "$STORE"; } 2>/dev/null || rm -f "$STORE.tmp" 2>/dev/null   # not stored: the next run sweeps them again
+        fortkeep_result "$ID" "$ws" "$ev (weekly sweep, $days day(s) ago;$only swept now)" "$wn"; exit 0 ;;
+      ERROR) fortkeep_result "$ID" ERROR "$2" "$note"; exit 0 ;;
+    esac
+  fi
   out="$(fortkeep_result "$ID" "$1" "$2" "$note")" || exit 1
-  if ! { safe && (umask 077; mkdir -p "${STORE%/*}") && jq -c --argjson t "$(date +%s)" --arg s "$scanner" '{status, evidence, note, time: $t, scanner: $s}' <<<"$out" > "$STORE.tmp" \
+  if ! { safe && (umask 077; mkdir -p "${STORE%/*}") && jq -c --argjson t "$(date +%s)" --arg s "$scanner" --arg l "$roots" --arg ln "$left" '{status, evidence, note, time: $t, scanner: $s} + (if $ln != "" then {left: $l, left_note: $ln} else {} end)' <<<"$out" > "$STORE.tmp" \
     && mv -f "$STORE.tmp" "$STORE"; } 2>/dev/null; then
     rm -f "$STORE.tmp" 2>/dev/null
     out="$(fortkeep_result "$ID" "$1" "$2" "${note:+$note }Could not store this result in $(fortkeep_tilde "$STORE"), so the next review sweeps again.")"
   fi
+  [ -z "$left" ] || out="$(jq -c --arg l "$left" '.note = ((.note + $l) | ltrimstr(" "))' <<<"$out")"
   printf '%s\n' "$out"
   exit 0
 }
 depth=5; [ -z "${FORTKEEP_WEEKLY_RUN:-}${FORTKEEP_LONG_RUN:-}" ] || depth=12
-skipped=""; looked=""; repos=(); blocked=""
+skipped=""; looked=""; repos=(); blocked=""; roots=""; left=""
 # Desktop and Downloads too: cloned or unzipped repos often land there.
 for d in dev Developer code src Projects work git repos workspace Development source Documents/GitHub Desktop Downloads; do
   d="$HOME/$d"
   [ -d "$d" ] || continue
+  case "$only" in '') ;; *" $(fortkeep_tilde "$d") "*|*" $(fortkeep_tilde "$d")") ;; *) continue ;; esac
   if fortkeep_is_private "$d"; then skipped=" (a private folder was excluded)"; continue; fi
   # Desktop, Downloads and Documents need macOS privacy permission: a folder it hides would look empty.
-  ls "$d" >/dev/null 2>&1 || { blocked="$blocked $(fortkeep_tilde "$d")"; continue; }
+  if ! ls "$d" >/dev/null 2>&1; then
+    if fortkeep_kept_out_of "$d"; then roots="$roots $(fortkeep_tilde "$d")"; else blocked="$blocked $(fortkeep_tilde "$d")"; fi
+    continue
+  fi
   looked="$looked $(fortkeep_tilde "$d")"
   while IFS= read -r p; do case "$p" in "$d"/*) [ ! -e "$p" ] || skipped=" (a private folder was excluded)" ;; esac; done <<EOF
 $(fortkeep_private_list)
@@ -67,10 +94,18 @@ EOF
     else blocked="$blocked $(fortkeep_tilde "${g%/.git}")"; fi
   done < <(fortkeep_walk "$d" -maxdepth "$depth" \( -name node_modules -o \( -name '.*' ! -name .git \) \) -prune -o -name .git -prune -print0)
 done
+# The weekly job runs in the background, where macOS keeps it out of Desktop and Downloads whatever a terminal may
+# read. It sweeps the rest and names what it left out: held to every folder, no weekly sweep would ever finish.
+# Its result is stored with them, so the next review from a terminal sweeps those folders itself.
+if [ -z "${FORTKEEP_WEEKLY_RUN:-}" ]; then blocked="$roots$blocked"
+elif [ -n "$roots" ]; then left=" Not looked in, as macOS keeps the weekly job out:$roots (fortkeep scan FOLDER, typed in the Terminal app, sweeps one)."; fi
 blk=""; [ -z "$blocked" ] || blk=" macOS privacy settings blocked reading:$blocked."
 none() {  # the result when there is no repo to sweep
   [ -z "$blocked" ] || finish ERROR "Could not read every code folder" "${blk# }$skipped"
-  finish NA "No git repos found in your code folders" "Looked in:${looked:- none of ~/dev, ~/Developer, ~/code, ~/src, ~/Projects, ~/work, ~/git, ~/repos, ~/workspace, ~/Development, ~/source, ~/Documents/GitHub, ~/Desktop or ~/Downloads exist}$skipped"
+  # In the weekly job every code folder there is may be one macOS keeps it out of: then it looked in none.
+  local where="Looked in:${looked:- none of ~/dev, ~/Developer, ~/code, ~/src, ~/Projects, ~/work, ~/git, ~/repos, ~/workspace, ~/Development, ~/source, ~/Documents/GitHub, ~/Desktop or ~/Downloads exist}"
+  [ -n "$looked" ] || [ -z "$left" ] || where="Looked in: none it could read."
+  finish NA "No git repos found in your code folders" "$where$skipped"
 }
 # Beyond repos: the editors' extension folders, where a trojanized extension carries the same loader markers.
 trees=()
@@ -105,6 +140,7 @@ done <<EOF
 $(printf '%s' "$clis" | awk '!s[$0]++')
 EOF
 nn=$(( ${#npms[@]} / 2 ))
+[ -z "$only" ] || { trees=(); npms=(); nx=0; nn=0; }  # the weekly sweep covered these
 [ ${#repos[@]} -gt 0 ] || [ $((nx + nn)) -gt 0 ] || none
 # Repos are physical paths: one that is private under another spelling is never opened. Inside the rest, the
 # scanner leaves out every file under a private folder, by either spelling of it.

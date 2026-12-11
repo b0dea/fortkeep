@@ -61,6 +61,24 @@ fortkeep_result() {  # ID STATUS EVIDENCE [NOTE] — an ERROR never goes out wit
     '{id:$id, status:$status, evidence:$evidence, note:$note}'
 }
 
+fortkeep_kept_out_of() {  # DIR — true when DIR is your own folder, its mode lets you list it, and listing it still fails:
+  # macOS privacy settings keep this process out (a background job, of Desktop, Documents, Downloads and the
+  # browsers' data). A folder that ordinary permissions close is not this.
+  [ -d "$1" ] && [ -O "$1" ] || return 1
+  case "$(stat -f %Lp "$1" 2>/dev/null)" in [57]??) ;; *) return 1 ;; esac
+  ! ls "$1" >/dev/null 2>&1
+}
+
+fortkeep_flag() {  # FIELD — the result on stdin with FIELD set to true; unchanged when FIELD is empty. checks/run.sh reads
+  # two: kept_out, an ERROR because macOS kept the check out, for which the weekly job lets the last answer a review
+  # could read stand; and partial, an answer from a check that couldn't read everything, which is never kept as one.
+  if [ -n "${1:-}" ]; then jq -c --arg f "$1" '. + {($f): true}'; else cat; fi
+}
+
+fortkeep_kept_out() {  # ID EVIDENCE [NOTE] — the ERROR of a check macOS privacy settings kept from reading what it reads
+  fortkeep_result "$1" ERROR "$2" "${3:-}" | fortkeep_flag kept_out
+}
+
 fortkeep_check_verdict() {  # ID EXIT_CODE OUTPUT SECONDS [TOOLS] — the check's own result, or the ERROR that says why
   # there is none. TOOLS: the security tools running on this Mac, named in the ERROR when a signal stopped the check.
   # The exclusion asked for is this one check: the fortkeep folder is the person's to write, so excluding all of it
