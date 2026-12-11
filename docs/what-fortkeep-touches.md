@@ -98,8 +98,8 @@ root-owned agent guard in `/usr/local/lib/safe-chain-agent/`, Claude Code's mana
    ```
    <!-- fortkeep-uninstall-admin:end -->
 
-3. After you answer `yes`, it removes `~/.local/state/fortkeep` (fix backups), `~/.config/fortkeep` (baselines and
-   release records) and the `~/.local/bin/fortkeep` link the installer made.
+3. After you answer `yes`, it removes `~/.local/state/fortkeep` (fix backups), `~/.config/fortkeep` (baselines,
+   release records and your notify program, if you set one up) and the `~/.local/bin/fortkeep` link the installer made.
 4. You delete the fortkeep folder yourself (by default `~/.local/share/fortkeep`), and run `brew uninstall fortkeep` if
    you installed it with Homebrew. The logs `~/.local/var/log/git-scan.log` and `~/Library/Logs/fortkeep-weekly.log`
    are yours to keep or delete.
@@ -122,9 +122,11 @@ Checks are meant not to use the network, so a run says nothing about you to anyo
 - **`fortkeep ci-template`:** sends nothing; it prints a GitHub workflow. Once you add that to a repo, it runs on
   GitHub's machines, which fetch your repo and this fortkeep release from GitHub to scan it.
 - **The weekly check (`checks/weekly.sh`):** `brew update`, then `brew vulns`, which use Homebrew's own servers.
-  When KnockKnock is installed, its scan runs with VirusTotal turned off (`-skipVT`).
+  When KnockKnock is installed, its scan runs with VirusTotal turned off (`-skipVT`). If you set up a notify program
+  (`~/.config/fortkeep/notify`, see `docs/notify.md`), the weekly check hands it the controls that fail, as text; where
+  that goes is up to your program.
 
-Nothing else is sent: no telemetry, no results, no file contents.
+fortkeep itself sends nothing else: no telemetry, no results, no file contents.
 
 ## macOS privacy prompts
 

@@ -9,6 +9,7 @@ fortkeep_clean_start "$0" "$@"
 . "$here/lib/apps.sh"
 . "$here/lib/shells.sh"
 . "$here/lib/repo.sh"
+. "$here/lib/baselines.sh"
 BREW_TIMEOUT="${FORTKEEP_BREW_TIMEOUT:-600}"
 CONTROLS="${FORTKEEP_CONTROLS:-$FORTKEEP_REPO/controls/controls.json}"
 open_it="open the Terminal app, type cd $(fortkeep_tilde "$FORTKEEP_REPO"), start your coding agent there and type /posture (in Codex, \$posture)."
@@ -25,6 +26,47 @@ titles() {  # urgent|other IDS — the titles of these failing controls that are
     include "results"; ($c[0] | controls_by_id) as $ctl | ($ids | split("\n")) as $new
     | [.results[] | select(.id as $i | $new | index($i)) | select(urgent($ctl) == ($kind == "urgent")) | .title]
     | join(", ")' "$FORTKEEP_REPORTS/latest/results.json"
+}
+# An optional program of the person's sends the review on, by mail or chat: ~/.config/fortkeep/notify. It sits beside
+# the accepted baselines, where every agent guard refuses writes, so only the person names what this job runs. It gets
+# the subject as its one argument and the text on stdin, each week that something fails or can't be checked and isn't
+# accepted; what is new this week comes first.
+send_on() {  # NEW_IDS — the controls that newly fail, one per line
+  local prog="$HOME/.config/fortkeep/notify" body n nu subject rc
+  { [ -e "$prog" ] || [ -L "$prog" ]; } || return 0
+  if ! { fortkeep_plain_store "${prog%/*}" notify && [ -x "$prog" ]; }; then
+    echo "not sent on: $(fortkeep_tilde "$prog") must be a program of its own that you can run, not a link"
+    notify "The weekly review was not sent on: $(fortkeep_tilde "$prog") must be a program of its own that you can run, not a link."
+    return 0
+  fi
+  body="$(jq -r -L "$FORTKEEP_LIB_DIR" --arg new "$1" --slurpfile c "$CONTROLS" '
+    include "results"; ($c[0] | controls_by_id) as $ctl | ($new | split("\n")) as $n
+    | [.results[] | select(.status == "FAIL" or .status == "ERROR")] | select(length > 0)
+    | (map(select(urgent($ctl))) | length) as $u
+    | "\(length)\t\($u)",
+      (sort_by((.id as $i | if $n | index($i) then 0 else 1 end), (group($ctl) | group_rank), (.status | status_rank), .id)[]
+       | "\(if .id as $i | $n | index($i) then "NEW  " else "" end)\(group($ctl))  \(.id)  \(.title)\n    \(.status): \(.evidence)\(if (.note // "") != "" then "\n    " + .note else "" end)\n")' \
+    "$FORTKEEP_REPORTS/latest/results.json")" || { echo "not sent on: could not read the results"; return 0; }
+  [ -n "$body" ] || return 0
+  n="$(printf '%s\n' "$body" | head -n 1 | cut -f1)"; nu="$(printf '%s\n' "$body" | head -n 1 | cut -f2)"
+  if [ "$nu" -gt 0 ]; then subject="fortkeep: possible malware on this Mac ($nu urgent, $n to look at)"
+  else subject="fortkeep: $n control(s) to look at"; fi
+  {
+    if [ "$nu" -gt 0 ]; then
+      echo "Signs of possible malware. Turn off Wi-Fi now and don't type passwords. Then read"
+      echo "$(fortkeep_tilde "$FORTKEEP_REPO")/docs/if-red.md for what to do next."
+    else
+      echo "The weekly review found controls that fail or could not be checked. For each one:"
+      echo "  - to fix it: $open_it Then type /fix."
+      echo "  - to keep it as it is: fortkeep accept ID \"your reason\" (for a baseline: fortkeep baseline accept)."
+      echo "You get this each week until each one is fixed or accepted."
+    fi
+    echo
+    printf '%s\n' "$body" | tail -n +2
+  } | fortkeep_timeout 60 "$prog" "$subject" >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 0 ] && { echo "sent on: $subject"; return 0; }
+  echo "not sent on: $(fortkeep_tilde "$prog") failed (exit $rc)"
+  notify "The weekly review could not be sent on: $(fortkeep_tilde "$prog") failed (exit $rc). The review itself is in fortkeep check."
 }
 brew_report() {  # brew update, then the formulae with a released fix for a known vulnerability; never upgrades
   local start left out rc n
@@ -85,5 +127,6 @@ if [ -n "$new" ]; then
     notify "Newly failing: $(printf '%s\n' "$new" | paste -sd, - | sed 's/,/, /g'). To see why and fix it, $open_it"
   fi
 fi
+send_on "$new"
 brew_report
 echo "done"

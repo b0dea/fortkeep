@@ -125,6 +125,28 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   rm "$BATS_TEST_TMPDIR/notified"; sleep 1
   run "$W/checks/weekly.sh"; [ ! -e "$BATS_TEST_TMPDIR/notified" ]
 }
+@test "weekly.sh sends the review on through the person's notify program: each week something unaccepted fails, the new ones first" {
+  weekly_tree; N="$HOME/.config/fortkeep/notify"; mkdir -p "${N%/*}"; S="$BATS_TEST_TMPDIR/sent"
+  printf '#!/bin/bash\n{ echo "SUBJECT: $1 ($# argument)"; cat; } > "%s"\n' "$S" > "$N"; chmod 700 "$N"
+  FORTKEEP_NO_NOTIFY=1 run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ ! -e "$S" ]            # nothing fails: nothing sent
+  touch "$BATS_TEST_TMPDIR/flip"; sleep 1
+  FORTKEEP_NO_NOTIFY=1 run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [[ "$output" == *"sent on: fortkeep: 1 control(s) to look at"* ]]
+  grep -qx 'SUBJECT: fortkeep: 1 control(s) to look at (1 argument)' "$S"
+  grep -qx 'NEW  MUST  BL-OS-02  Firewall on' "$S"; grep -q 'fortkeep accept ID' "$S"
+  rm "$S"; sleep 1
+  FORTKEEP_NO_NOTIFY=1 run "$W/checks/weekly.sh"; grep -qx 'MUST  BL-OS-02  Firewall on' "$S"   # still failing: sent again, no longer new
+  echo '{"BL-OS-02":{"reason":"on purpose","date":"2026-01-01"}}' > "$FORTKEEP_ACCEPTED"; rm "$S"; sleep 1
+  FORTKEEP_NO_NOTIFY=1 run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ ! -e "$S" ]            # accepted: nothing to send
+}
+@test "weekly.sh runs a notify program only when it is a program of its own in a plain folder, and says so when it fails" {
+  weekly_tree; N="$HOME/.config/fortkeep/notify"; mkdir -p "${N%/*}"; S="$BATS_TEST_TMPDIR/sent"; touch "$BATS_TEST_TMPDIR/flip"
+  printf '#!/bin/bash\ncat > "%s"\n' "$S" > "$BATS_TEST_TMPDIR/elsewhere"; chmod 700 "$BATS_TEST_TMPDIR/elsewhere"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$N"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ ! -e "$S" ]; [[ "$output" == *"not sent on"*"not a link"* ]]
+  grep -q 'was not sent on' "$BATS_TEST_TMPDIR/notified"
+  rm "$N"; printf '#!/bin/bash\nexit 3\n' > "$N"; chmod 700 "$N"; sleep 1
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [[ "$output" == *"failed (exit 3)"* ]]; grep -q 'could not be sent on' "$BATS_TEST_TMPDIR/notified"
+}
 @test "weekly.sh sends its own plain notification for a newly failing urgent control, unless the FAIL is a set-up step" {
   weekly_tree
   jq 'map(if .id == "BL-OS-02" then .title = "No live malware" | .urgent = true | .not_urgent_if = "No accepted baseline yet" else . end)' "$W/controls.json" > "$W/c2.json"
