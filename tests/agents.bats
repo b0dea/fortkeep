@@ -51,7 +51,7 @@ scripts() {  # EVENT [MATCHER] — the hook scripts Codex runs for it, by file n
     grep -qx '  internal: "true"' "$f"                          # skills.sh lists it only with INSTALL_INTERNAL_SKILLS=1
     n=$((n + 1))
   done
-  [ "$n" -eq 5 ]
+  [ "$n" -eq 6 ]
 }
 @test "AGENTS.md is the instructions; CLAUDE.md only imports it" {
   [ -f "$REPO/AGENTS.md" ] && [ ! -L "$REPO/AGENTS.md" ]

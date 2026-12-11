@@ -107,6 +107,7 @@ Then type:
 | `/scan` | Before you open or install a repo: scans it, or the repos in one folder, for signs it is poisoned. Reads only. |
 | `/summary` | A posture summary you can share: each control's title, level and result, and your reason for any you kept. No file paths or evidence. Also a PDF when Google Chrome is installed (in any browser: open the page, File → Print → Save as PDF), and a detailed report for you or your IT with what each check found. |
 | `/if-red` | What to do when a check finds something that looks like real malware. |
+| `/investigate` | Looks closer at one thing you don't recognise (a process, app, file, launch item or listener) and says whether it looks expected, with the facts behind it. Reads only. |
 
 Each agent loads the same instructions, skills and guard scripts; only the wiring differs
 ([docs/agents.md](docs/agents.md)):
@@ -193,6 +194,7 @@ fortkeep                                   a menu in a terminal; otherwise the h
 fortkeep check [--only ID]... [--json]     check this Mac (read-only); exit 1 when something fails
 fortkeep explain ID                        the short lesson for one control
 fortkeep scan FOLDER                       is this repo safe to open? scans it, or the repos in it (read-only)
+fortkeep inspect KIND [TARGET]             facts about a process, file, launch item, listeners or recent installs
 fortkeep ci-template                       a GitHub workflow that runs the same scan on every push and pull request
 fortkeep agent [claude|codex|opencode]     start your coding agent here, then type /posture
 fortkeep summary [--detail] [--name NAME]  a posture summary you can share, or a detailed report for you
@@ -209,6 +211,8 @@ fortkeep uninstall                         remove fortkeep's state, once its fix
 - **`scan`** reads the repo's files (tracked or not, except node_modules), git hooks and history, and runs nothing
   from them. It exits 0 clean, 1 signs of a poisoned repo, 2 refused, 3 only lower-confidence findings, 4 not
   everything was scanned. A clean scan is not proof a project is safe.
+- **`inspect`** prints facts about one `process PID`, `file PATH` or `launch LABEL`, or about the `listeners` and
+  `recent` additions, never a file's contents; a private folder is refused. `/investigate` builds on it.
 - **`accept`, `private` and `baseline`** are yours to type: the agent can't remove a private folder or accept a
   baseline.
 - **`summary`** is self-reported: anyone with your account could edit it before sharing. `--detail` adds

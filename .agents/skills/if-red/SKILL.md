@@ -37,4 +37,5 @@ Rules:
 - Never tell them to rotate credentials, sign in or type passwords on this Mac: always from a clean device.
 - On a work Mac, their employer's IT or security team decides; say so.
 - Never open, run, decode or upload the suspicious file yourself.
+- `/investigate` waits until these steps are done; before then, use it only to help the person answer step 1.
 - A flaw in fortkeep itself goes to SECURITY.md (private vulnerability reporting).

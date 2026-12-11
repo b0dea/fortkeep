@@ -16,6 +16,7 @@
       "Bash(checks/ask.sh:*)",
       "Bash(checks/show.sh:*)",
       "Bash(checks/scan.sh:*)",
+      "Bash(checks/inspect.sh:*)",
       "Bash(summary/name.sh)"
     ],
     "deny": [

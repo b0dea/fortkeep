@@ -30,6 +30,7 @@ Commands
   fortkeep check [--only ID]... [--json]     check this Mac (read-only); exit 1 when something fails
   fortkeep explain ID                        the short lesson for one control
   fortkeep scan FOLDER                       is this repo safe to open? scans it, or the repos in it (read-only)
+  fortkeep inspect KIND [TARGET]             facts about a process, file, launch item, listeners or recent installs
   fortkeep agent [claude|codex|opencode]     start your coding agent here, then type /posture
   fortkeep summary [--detail] [--name NAME]  a posture summary you can share, or a detailed report for you
   fortkeep update                            move to the newest signed release
@@ -353,6 +354,7 @@ case "${1:-}" in
   agent) shift; agent "$@" ;;
   summary) shift; summary "$@" ;;
   scan) shift; scan "$@" ;;
+  inspect) shift; exec "$SELF/checks/inspect.sh" "$@" ;;
   update) shift; exec "$SELF/checks/update.sh" "$@" ;;
   version) shift; version "$@" ;;
   ci-template) shift; ci_template "$@" ;;

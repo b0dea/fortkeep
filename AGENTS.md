@@ -19,6 +19,7 @@ they are the guards: say so, point to `docs/agents.md` to turn them on, and don'
   `/summary`: shareable summary, or a detailed report for the person.
 - `/scan`: is this repo safe to open? A read-only scan of one folder the person names.
 - `/if-red`: a scan found something that looks like real malware.
+- `/investigate`: look closer at one thing on this Mac (a process, file, app, launch item or listener), read-only.
 - They are skills in `.agents/skills/`. Claude Code and OpenCode run them as `/posture`; Codex as `$posture`.
 
 ## Asking the person
