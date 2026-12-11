@@ -1,0 +1,6 @@
+#!/bin/bash -p
+# The weekly update LaunchAgent (BL-AU-01) runs this file, so Login Items shows "fortkeep-weekly-update" instead of
+# "bash", as checks/fortkeep-weekly does for the weekly security check. -p and the cleared BASH_ENV and ENV keep a
+# start-up file named in the environment from running in this shell or in weekly-update.sh's.
+case "$0" in */*) here="${0%/*}" ;; *) here=. ;; esac
+exec /usr/bin/env -u BASH_ENV -u ENV /bin/bash -p "$here/weekly-update.sh" "$@"

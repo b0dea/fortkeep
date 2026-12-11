@@ -282,3 +282,43 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   [ "$(field status)" = ERROR ]; [ "$(field note)" = "a private folder was excluded" ]; [[ "$output" != *upd* ]]
   [ ! -e "$BATS_TEST_TMPDIR/access.log" ]
 }
+
+U=io.github.b0dea.fortkeep.weekly-update
+upd_job() {  # [LAUNCHER] — fortkeep's weekly update job, run by this repo's launcher unless another is named
+  agent "$U" 'true' 1
+  plutil -replace ProgramArguments -json "[\"${1:-$REPO/checks/fortkeep-weekly-update}\"]" "$L/$U.plist"
+}
+upd_ran() {  # SECONDS_AGO [FAILED_STEP...] — the job's record of its last run
+  local ago="$1"; shift
+  mkdir -p "$HOME/.config/fortkeep"
+  printf '%s\n' "$@" | jq -Rnc --argjson t "$(( $(date +%s) - ago ))" '{time: $t, failed: [inputs | select(length > 0)]}' > "$HOME/.config/fortkeep/weekly-update.json"
+}
+@test "BL-AU-01 fortkeep's weekly update job: PASS after a clean run; FAIL naming failed steps, or overdue; not counted unloaded or from another copy" {
+  upd_job; upd_ran 3600
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field evidence)" == *"$U"* ]]
+  upd_ran 3600 "Homebrew still outdated: tailscale" "uv tools (exit 2)"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]
+  [[ "$(field evidence)" == *"failed steps: Homebrew still outdated: tailscale; uv tools (exit 2)"* ]]
+  # Its failures are reported even beside a job of the person's own that passes.
+  agent upd 'brew upgrade' 1
+  LOADED="$U upd" chk BL-AU-01; [ "$(field status)" = FAIL ]
+  rm "$L/upd.plist"
+  upd_ran $((16 * 86400))
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *overdue* ]]
+  upd_ran 3600
+  chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"not loaded"* ]]
+  upd_job "$HOME/elsewhere/checks/fortkeep-weekly-update"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "No weekly job that runs brew upgrade" ]
+}
+@test "BL-AU-01 fortkeep's weekly update job that hasn't run yet: PASS with a note when new, FAIL when installed long ago" {
+  upd_job
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"not run yet"* ]]
+  touch -t 202001010000 "$L/$U.plist"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == *"never finished a run"* ]]
+}
+@test "BL-AU-01 never trusts a record of the update job's last run reached through a symlink" {
+  upd_job; upd_ran 3600
+  mv "$HOME/.config/fortkeep/weekly-update.json" "$BATS_TEST_TMPDIR/clean.json"
+  ln -s "$BATS_TEST_TMPDIR/clean.json" "$HOME/.config/fortkeep/weekly-update.json"
+  LOADED=$U chk BL-AU-01; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]
+}

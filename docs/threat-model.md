@@ -116,7 +116,7 @@ A fix runs only after the person answers `Apply <ID>` or `Undo <ID>`. Accepting 
 People's Macs run signed releases: version tags signed by a maintainer whose SSH key is in
 `.github/allowed_signers`. [SECURITY.md](../SECURITY.md#verifying-a-release) shows how to verify one by hand.
 
-- **What is checked.** Session start, the fix library, the weekly job and the scripts the person runs verify that the
+- **What is checked.** Session start, the fix library, the weekly jobs and the scripts the person runs verify that the
   copy is a signed release with no local changes (`checks/update.sh`, which moves the copy onto one, checks only the
   changes). That covers every tracked file (content, type and executable bit),
   the untracked and ignored files where agents load configuration (`.claude/`, `.codex/`, `.agents/`, `.opencode/`,

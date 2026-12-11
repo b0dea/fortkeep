@@ -3,6 +3,13 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.9
+
+- **The weekly update job can be installed for you.** A weekly update job (BL-AU-01) used to mean writing a script and a
+  LaunchAgent by hand. Now the agent can install one: every Monday it upgrades Homebrew, your uv tools and global npm
+  packages (only through Safe Chain) and nuclei's templates, and lists macOS updates. A step that fails, or a Homebrew
+  package still outdated afterwards, is named in a notification and in the next review. A job of your own still counts.
+
 ## 0.1.8
 
 - **The repo scan no longer reads indented text in a string as hidden code.** A docs file that kept pretty-printed
