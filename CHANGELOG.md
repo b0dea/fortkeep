@@ -7,7 +7,8 @@ What changed in each release, for someone deciding whether to update. Each
 
 - **An update keeps the installed scan hook current.** `fortkeep update` now replaces the scanner in `~/.local/bin`
   (and the PATH snippet) with the new release's copy, when it is still exactly as the fix installed it. Before, the
-  scan-hook check failed after every update until you applied its fix again.
+  scan-hook check failed after every update until you applied its fix again. The update that brings this release
+  still runs the old updater: type `fortkeep update` once more to refresh the scanner now.
 
 ## 0.1.8
 

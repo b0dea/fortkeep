@@ -1048,6 +1048,12 @@ padded() { printf 'module.exports = {};%60s%s\n' '' "require('./x')"; }  # HIGH 
   grep -q '| BL-RC-02 | refresh |' "$FORTKEEP_REPORTS/change-log.md"
   approve undo; fix undo; [ "$status" -eq 0 ]; [ ! -e "$(D)" ]
 }
+@test "the refresh runs only from a signed release: in a person's session on any other copy it refuses and changes nothing" {
+  approve apply; fix apply; [ "$status" -eq 0 ]
+  echo '# not a release' >> "$T/fixes/files/git-scan-new-files"; cp "$(D)" "$BATS_TEST_TMPDIR/installed"
+  person_session; run /bin/bash "$T/fixes/refresh.sh"; [ "$status" -eq 4 ]; [[ "$output" == *"not exactly a signed release"* ]]
+  cmp -s "$(D)" "$BATS_TEST_TMPDIR/installed"
+}
 @test "after an update, a scanner edited since the fix is left as it is, with the reason" {
   approve apply; fix apply; [ "$status" -eq 0 ]
   echo '# mine' >> "$(D)"; cp "$(D)" "$BATS_TEST_TMPDIR/mine"

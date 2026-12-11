@@ -75,7 +75,7 @@ A fix writes only after you answer `Apply <ID>`, and logs what it did in `report
 
 An update (`fortkeep update`) keeps two of those copies current: `~/.local/bin/git-scan-new-files` and
 `~/.config/fortkeep/path-front.sh` are replaced with the new release's copy when they are still exactly as the fix left
-them. A copy you edited is left alone, and its check then says it is out of date.
+them. A copy you edited is left alone; for the scanner, BL-RC-02 then says it is out of date.
 
 Admin changes are typed by you in the Terminal app, never by the agent. The lessons give them: for example the
 root-owned agent guard in `/usr/local/lib/safe-chain-agent/`, Claude Code's managed settings, Codex's
