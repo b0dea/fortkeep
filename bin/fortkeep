@@ -39,6 +39,7 @@ Commands
   fortkeep accept ID "reason" | --remove ID  keep a failed control as it is, with your reason
   fortkeep private add|remove|count          folders every check skips
   fortkeep baseline accept                   accept what is on this Mac now as your baseline
+  fortkeep change FILE NEW_VERSION           change a file your agent may not edit: shows the difference, applies it on your yes
   fortkeep uninstall                         remove fortkeep's state, once its fixes are undone
 
 Fixes run only inside your agent's session (fortkeep agent, then /fix), one at a time, after your answer.
@@ -361,6 +362,7 @@ case "${1:-}" in
   accept) shift; exec "$SELF/checks/accept.sh" "$@" ;;
   private) shift; exec "$SELF/checks/private.sh" "$@" ;;
   baseline) shift; exec "$SELF/checks/baseline.sh" "$@" ;;
+  change) shift; exec "$SELF/checks/change.sh" "$@" ;;
   uninstall) shift; uninstall "$@" ;;
   *) help >&2; exit 2 ;;
 esac

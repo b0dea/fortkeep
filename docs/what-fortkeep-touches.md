@@ -83,6 +83,9 @@ release it installed under `~/.config/fortkeep/`. A review (`checks/run.sh`) wri
 | `~/.config/fortkeep/` | accepted baselines (`baseline/`), the repo sweep's last result, each check's last answer (`last-answers.json`, for the weekly job), the weekly update job's last run and the steps you turned on for it (`weekly-update-also`, which only you write), the transcript scan's last result and your choice of weekly transcript redaction (`transcript-scrub-weekly`), and which signed release this Mac last ran and trusts |
 | `~/.local/state/fortkeep/backups/` | a copy of each file a fix changed, so it can be undone |
 
+`fortkeep change` writes only the file you name, after you type apply, and first keeps its old version in
+`~/.local/state/fortkeep/backups/change/`.
+
 The PDF of the posture summary or report is printed by Google Chrome, when it is in `/Applications` or
 `~/Applications`: the one browser fortkeep has seen print this way. It starts headless (no window), for at most a
 minute, with a throwaway profile in a temporary folder that is deleted afterwards, so your own profile, extensions and
