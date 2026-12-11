@@ -461,6 +461,14 @@ seen() { jq --arg o "$(date -u -v"$1" +%Y%m%dT%H%M%SZ)" '.["BL-OS-01"].seen = $o
   jq '.["BL-OS-01"].status = "PASS"' "$K" > "$BATS_TEST_TMPDIR/forged"; cp "$K" "$BATS_TEST_TMPDIR/real"; rm "$K"; ln -s "$BATS_TEST_TMPDIR/forged" "$K"
   sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ERROR ]   # never read through a symlink
   [ "$(jq -r '.["BL-OS-01"].status' "$BATS_TEST_TMPDIR/forged")" = PASS ]            # nor written through one
-  rm "$K"; cp "$BATS_TEST_TMPDIR/real" "$K"; echo '# a newer release of this check' >> "$T/checks/fake/ok.sh"
-  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ERROR ]   # the check changed since it answered
+  # The answer stands only for the check that gave it and the helpers it loads; a store that is not one starts again.
+  rm "$K"; cp "$BATS_TEST_TMPDIR/real" "$K"; cp "$T/checks/lib/apps.sh" "$BATS_TEST_TMPDIR/apps.sh"
+  echo '# a newer release of a helper' >> "$T/checks/lib/apps.sh"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ERROR ]
+  cp "$BATS_TEST_TMPDIR/apps.sh" "$T/checks/lib/apps.sh"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ACCEPTED ]
+  echo '# a newer release of this check' >> "$T/checks/fake/ok.sh"
+  sleep 1; run "$T/checks/run.sh" --weekly; [ "$(res BL-OS-01 status)" = ERROR ]
+  echo '[]' > "$K"; rm "$T/checks/fake/blocked"
+  sleep 1; run "$T/checks/run.sh"; [ "$status" -eq 0 ]; [ "$(jq -r '.["BL-OS-01"].status' "$K")" = FAIL ]
 }

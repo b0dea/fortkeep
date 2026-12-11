@@ -112,6 +112,8 @@ answers="$out_dir/.answers"
 # only, so stdout (the summary) and results.json stay the same. bin/fortkeep draws its progress line from these
 # (checks/lib/ui.sh, ui_progress): keep their form.
 n=0; start=$SECONDS
+# A kept answer counts for the check that gave it and the helpers it loads: all of checks/lib, hashed once.
+libhash="$(cat "$FORTKEEP_LIB_DIR"/*.sh 2>/dev/null | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
 unset tools  # set below, never by the caller's environment
 while IFS= read -r ctl; do
   [ -n "$ctl" ] || continue
@@ -129,7 +131,7 @@ while IFS= read -r ctl; do
   fi
   res="$(fortkeep_check_verdict "$id" "$rc" "$(cat "$out_dir/.out")" "$t" "${tools:-}")"
   # What this run could read in full is kept (before any accepted decision: that is looked up again each run).
-  hash="$(/usr/bin/shasum -a 256 < "$check" 2>/dev/null | cut -d' ' -f1)"
+  hash=""; [ ! -r "$check" ] || hash="$( { cat "$check"; printf '%s' "$libhash"; } | /usr/bin/shasum -a 256 | cut -d' ' -f1)"
   [ -z "$hash" ] || jq -c --arg run "$run_id" --arg h "$hash" 'select((.status | IN("PASS", "FAIL", "NA")) and .partial != true and .kept_out != true)
     | {key: .id, value: {status, evidence, note, seen: $run, check: $h}}' <<<"$res" >> "$answers"
   res="$(last_readable "$res" "$hash")"
@@ -161,10 +163,11 @@ if [ -s "$answers" ]; then
   # A store that is damaged or not an object starts again from this run.
   kept_old='{}'; ktmp=""
   if kept_safe && (umask 077; mkdir -p "${KEPT%/*}") 2>/dev/null; then
-    [ ! -f "$KEPT" ] || kept_old="$(jq -c 'objects' "$KEPT" 2>/dev/null)" || kept_old='{}'
+    [ ! -f "$KEPT" ] || kept_old="$(jq -c 'if type == "object" then . else {} end' "$KEPT" 2>/dev/null)"
+    [ -n "$kept_old" ] || kept_old='{}'
     ktmp="$(umask 077; mktemp "$KEPT.XXXXXX" 2>/dev/null)" || ktmp=""
   fi
-  if [ -z "$ktmp" ] || ! { jq -cs --argjson k "${kept_old:-{\}}" '$k + from_entries' "$answers" > "$ktmp" && mv -f "$ktmp" "$KEPT"; } 2>/dev/null; then
+  if [ -z "$ktmp" ] || ! { jq -cs --argjson k "$kept_old" '$k + from_entries' "$answers" > "$ktmp" && mv -f "$ktmp" "$KEPT"; } 2>/dev/null; then
     [ -z "$ktmp" ] || rm -f "$ktmp"
     echo "could not keep this run's answers in $(fortkeep_tilde "$KEPT"): the weekly check can't fall back on them" >&2
   fi

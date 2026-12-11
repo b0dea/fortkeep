@@ -273,6 +273,7 @@ EOS"; }
   chmod 000 "$P/Preferences"; chk BL-BR-01; chmod 600 "$P/Preferences"
   for output in "$o2" "$o3" "$output"; do
     [ "$(field status)" = FAIL ]; [[ "$(field note)" == *Firefox* ]]; [[ "$(field note)" == *"Could not read: Chrome (Default)"* ]]
+    [ "$(field partial)" = true ]
   done
 }
 @test "BR checks skip a private Chrome-family profile or browser folder and say only that one was excluded" {

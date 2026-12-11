@@ -467,13 +467,16 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged" ]
   [[ "$(field note)" == "Not looked in, as macOS keeps the weekly job out: ~/Downloads"* ]]
   output="$o"; [ "$(field status)" = ERROR ]; [ "$(field note)" = "macOS privacy settings blocked reading: ~/Downloads." ]
-  # Any other run completes that sweep: only the folder it left out, each time, as the weekly result stays stored.
-  for n in 1 2; do
-    chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago; ~/Downloads swept now)" ]
-  done
-  gap "$HOME/Downloads/got"
+  # The next run of any other kind completes that sweep with the folder it left out, once: the result is stored whole.
+  chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago; ~/Downloads swept now)" ]
+  chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago)" ]
+  # A weekly run that could read no code folder at all says so; the run that completes it gives the answer there is.
+  rm -rf "$HOME/dev"; kept_out() { chmod +a "everyone deny list" "$HOME/Downloads"; sweep; chmod -N "$HOME/Downloads"; }
+  kept_out; [ "$(field status)" = NA ]; [[ "$(field note)" == "Looked in: none it could read. Not looked in, as macOS keeps the weekly job out: ~/Downloads"* ]]
+  chk GD-RC-01; [ "$(field status)" = PASS ]; [ "$(field evidence)" = "1 repo(s) swept, none flagged (weekly sweep, 0 day(s) ago; ~/Downloads swept now)" ]
+  kept_out; gap "$HOME/Downloads/got"
   chk GD-RC-01; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"/Downloads/got:postcss.config.js"* ]]
-  rm -rf "$HOME/dev" "$HOME/.config/fortkeep/repo-sweep.json"; chmod 000 "$HOME/Downloads"
+  rm -f "$HOME/.config/fortkeep/repo-sweep.json"; chmod 000 "$HOME/Downloads"
   chk GD-RC-01; chmod 755 "$HOME/Downloads"
   [ "$(field status)" = ERROR ]; [ "$(field evidence)" = "Could not read every code folder" ]
 }

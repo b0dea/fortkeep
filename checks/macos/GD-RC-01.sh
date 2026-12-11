@@ -39,11 +39,20 @@ if [ -n "$r" ]; then
 fi
 finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it for the runs until the next weekly one
   local out note="${3:-}"
-  # Completing a weekly sweep: nothing in the folders it left out means its result stands; a failure to sweep them is
-  # reported, and its result stays stored. A finding goes on, as any other.
+  # Completing a weekly sweep: nothing in the folders it left out means its result stands, now for those folders too
+  # (stored so, with its own date: later runs this week don't sweep them again). When the weekly run found no repo at
+  # all, this run's answer is the one there is. A failure to sweep them is reported and the weekly result stays stored.
+  # A finding goes on, as any other.
   if [ -n "$only" ]; then
     case "$1" in
-      PASS|NA) fortkeep_result "$ID" "$(jq -r '.status' <<<"$weekly")" "$(jq -r '.evidence' <<<"$weekly") (weekly sweep, $days day(s) ago;$only swept now)" "$(jq -r '.note' <<<"$weekly")"; exit 0 ;;
+      PASS|NA)
+        local ws ev wn
+        ws="$(jq -r '.status' <<<"$weekly")"; ev="$(jq -r '.evidence' <<<"$weekly")"; wn="$(jq -r '.note' <<<"$weekly")"
+        if [ "$ws" = NA ] && [ "$1" = PASS ]; then ws=PASS; ev="$2"; wn="$note"; fi
+        case "$wn" in *"a private folder was excluded"*) ;; *) wn="$wn$skipped"; wn="${wn# }" ;; esac
+        { safe && jq -c --arg s "$ws" --arg e "$ev" --arg n "$wn" '{status: $s, evidence: $e, note: $n, time, scanner}' <<<"$weekly" > "$STORE.tmp" \
+          && mv -f "$STORE.tmp" "$STORE"; } 2>/dev/null || rm -f "$STORE.tmp" 2>/dev/null   # not stored: the next run sweeps them again
+        fortkeep_result "$ID" "$ws" "$ev (weekly sweep, $days day(s) ago;$only swept now)" "$wn"; exit 0 ;;
       ERROR) fortkeep_result "$ID" ERROR "$2" "$note"; exit 0 ;;
     esac
   fi
@@ -89,7 +98,10 @@ elif [ -n "$roots" ]; then left=" Not looked in, as macOS keeps the weekly job o
 blk=""; [ -z "$blocked" ] || blk=" macOS privacy settings blocked reading:$blocked."
 none() {  # the result when there is no repo to sweep
   [ -z "$blocked" ] || finish ERROR "Could not read every code folder" "${blk# }$skipped"
-  finish NA "No git repos found in your code folders" "Looked in:${looked:- none of ~/dev, ~/Developer, ~/code, ~/src, ~/Projects, ~/work, ~/git, ~/repos, ~/workspace, ~/Development, ~/source, ~/Documents/GitHub, ~/Desktop or ~/Downloads exist}$skipped"
+  # In the weekly job every code folder there is may be one macOS keeps it out of: then it looked in none.
+  local where="Looked in:${looked:- none of ~/dev, ~/Developer, ~/code, ~/src, ~/Projects, ~/work, ~/git, ~/repos, ~/workspace, ~/Development, ~/source, ~/Documents/GitHub, ~/Desktop or ~/Downloads exist}"
+  [ -n "$looked" ] || [ -z "$left" ] || where="Looked in: none it could read."
+  finish NA "No git repos found in your code folders" "$where$skipped"
 }
 # Beyond repos: the editors' extension folders, where a trojanized extension carries the same loader markers.
 trees=()
