@@ -92,7 +92,7 @@ my $KV = qr/($WORDS)((?:_[A-Za-z0-9]{1,24}){0,4})[ \t]{0,3}[=:][ \t]{0,3}(?:\\{0
 # Redaction is for good, so a name or value in doubt doesn't count. A name that says the value describes a secret
 # rather than being one (TOKEN_ID, secret_hash, token_url), or a position in a list or a form's anti-forgery value
 # (page_token, NextToken, resumeToken, csrf_token).
-my $NOT_SECRET_SUFFIX = qr/_(?:ID|ADDRESS|CONTRACT|ARN|URL|URI|NAME|PATH|FILE|TYPE|HASH|LEN|LENGTH|COUNT|EXPIRY|TTL)$/i;
+my $NOT_SECRET_SUFFIX = qr/_(?:ID|ADDRESS|CONTRACT|ARN|URL|URI|NAME|PATH|FILE|TYPE|HASH|DIGEST|SHA|SHA1|SHA256|CHECKSUM|FINGERPRINT|LEN|LENGTH|COUNT|EXPIRY|TTL)$/i;
 my $NOT_SECRET_PREFIX = qr/(?:page|next|cursor|continuation|sync|resume|last|csrf|xsrf)_?$/i;
 sub kv_kind {  # NAME_WORD — the kind, as the results name it
   my $w = uc shift; $w =~ s/^_//; $w =~ s/^APIKEY$/API_KEY/; $w =~ s/^PASSWD$/PASSWORD/;
@@ -106,12 +106,13 @@ sub placeholder {
 }
 # A value must look generated, not written by hand: an unbroken run of 12 or more letters and digits with both in it,
 # so a name such as process.env.API_TOKEN, a date or a test value such as dev-secret-1 doesn't count. Nor does a URL,
-# a path, a UUID, a hex digest (a git commit, a SHA-256), a blockchain address, or a key that is public by design
-# (Google's browser keys start AIza, Mapbox's and Stripe's publishable ones pk.).
+# a path, a UUID, 40 hex digits (the shape of a git commit id), a blockchain address, or a key that is public by design
+# (Google's browser keys start AIza, Mapbox's and Stripe's publishable ones pk.). 64 hex digits do count:
+# `openssl rand -hex 32` makes secrets of exactly that shape; a name ending in _HASH or _SHA256 says it is a digest.
 sub secret_like {
   my $v = shift;
   return 0 if $v =~ m{://} || $v =~ m{^[/.~]} || $v =~ /^(?:AIza|pk[._])/;
-  return 0 if $v =~ /^(?:0x[0-9a-fA-F]{40}|[0-9a-fA-F]{40}|[0-9a-fA-F]{64}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$/;
+  return 0 if $v =~ /^(?:0x[0-9a-fA-F]{40}|[0-9a-fA-F]{40}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$/;
   return scalar grep { length >= 12 && /[0-9]/ && /[A-Za-z]/ } split /[^A-Za-z0-9]+/, $v;
 }
 
@@ -156,6 +157,7 @@ sub fold { my $s = decode('UTF-8', shift); NFC(lc(uc(NFC($s)))) }
 sub is_private { my $p = fold(shift); for (@private) { return 1 if $p eq $_ || index($p, "$_/") == 0 } 0 }
 
 # Whether a program has the file open: 0 no, 1 yes, undef couldn't tell (lsof failed or printed something else).
+# Untested: /usr/sbin/lsof is called by its full path, so the tests can't make it fail.
 sub in_use {
   my $f = shift;
   my $pid = open(my $p, '-|') // return undef;
@@ -201,9 +203,13 @@ my (@order, %t, @files, $private, @temps, %found_kind);
     }
     next unless defined $store;
     if ($r eq "\002") { $t{$store}{unread}++; next }
-    # This tool's own temporary file, left by a run that was killed: removed in apply mode once its process is gone.
-    if ($r =~ m{/\.[^/]+\.fortkeep-\d+$}) { push @temps, $r; next }
     my $rel = $r eq $root ? '' : substr($r, 0, length($root) + 1) eq "$root/" ? substr($r, length($root) + 1) : next;
+    # This tool's own temporary file, left by a run that was killed, beside a transcript: removed in apply mode once
+    # its process is gone. A look-alike anywhere else is not this tool's.
+    if (my ($dir, $name, $pid) = $rel =~ m{^((?:.*/)?)\.([^/]+)\.fortkeep-(\d+)$}) {
+      push @temps, [$r, $pid] if "$dir$name" =~ ($IS{$kind} // qr/(?!)/);
+      next;
+    }
     next unless $rel =~ ($IS{$kind} // qr/(?!)/);
     if ($r =~ /\.zst$/) { $t{$store}{zst}++; next }
     push @files, [$store, $r];
@@ -211,22 +217,22 @@ my (@order, %t, @files, $private, @temps, %found_kind);
 }
 
 if ($apply) {
-  for my $f (@temps) {
-    my ($base) = $f =~ m{([^/]+)$};
-    my ($pid) = $base =~ /^\.[^\/]+\.fortkeep-(\d+)$/ or next;
+  for (@temps) {
+    my ($f, $pid) = @$_;
     my @st = lstat $f;
     next unless @st && -f _ && $st[4] == $>;
     unlink $f unless kill(0, $pid) || !$!{ESRCH};
   }
 }
 
-my ($done, $gone, $red, $fixed) = (0, 0, 0, 0);
+my ($done, $gone, $excluded, $red, $fixed) = (0, 0, 0, 0, 0);
 my (%left, %red_kind);
 FILE: for my $x (@files) {
   last if late();
   my ($store, $f) = @$x;
   my $c = $t{$store};
-  if (is_private($f)) { $private = 1; next }
+  # Left out, not unread: it counts neither as read nor as one the time didn't reach.
+  if (is_private($f)) { $private = 1; $excluded++; next }
   my @st = lstat $f;
   unless (@st && -f _) { $gone++; next }  # gone since it was listed (an agent tidied it away), or not a plain file now
   my $h;
@@ -244,7 +250,7 @@ FILE: for my $x (@files) {
   next unless $apply;
   if ($st[9] > time - 600) { $left{active}++; next }
   if ($st[3] > 1) { $left{linked}++; next }
-  if ($st[4] != $>) { $left{foreign}++; next }
+  if ($st[4] != $>) { $left{foreign}++; next }  # untested: making a file another user owns needs root
   my ($dir, $base) = $f =~ m{^(.*)/([^/]+)$} or next;
   my $tmp = $TMP = "$dir/.$base.fortkeep-$$";
   my ($in, $out);
@@ -262,7 +268,8 @@ FILE: for my $x (@files) {
   $ok = 0 unless $out->flush && $out->sync;
   close $out or $ok = 0;
   if ($cut) { unlink $tmp; last FILE }
-  # A read that ended early would cut the transcript short: only a whole copy replaces it.
+  # A read that ended early would cut the transcript short: only a whole copy replaces it. Untested: the reads are raw
+  # bytes with perl's environment cleared, so the tests can't make one come up short.
   unless ($ok && $bytes == $st[7]) { unlink $tmp; $left{unwritable}++; next }
   # Renamed over the original only if no program holds it open (a session left idle keeps its file open and would go
   # on writing to the replaced one, losing every later turn) and it is still the file that was read.
@@ -281,7 +288,7 @@ sub kinds {  # HASH — "2 GitHub token(s), 3 value(s) named like TOKEN", most f
   join ', ', map { my $n = $h->{$_}; /^value/ ? "$n $_" =~ s/^(\d+) value/$1 value(s)/r : "$n $_(s)" }
     sort { $h->{$b} <=> $h->{$a} || $a cmp $b } keys %$h;
 }
-my $total = @files - $gone;
+my $total = @files - $gone - $excluded;
 for my $s (@order) { print join("\t", 'STORE', $s, @{$t{$s}}{qw(found with read unread zst)}), "\n" }
 for (sort { $found_kind{$b} <=> $found_kind{$a} || $a cmp $b } keys %found_kind) { print "KIND\t$_\t$found_kind{$_}\n" }
 if ($apply) {

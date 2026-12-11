@@ -26,8 +26,8 @@ looks at. In short:
 - **Stored logins:** BL-SE-09 looks in `~/.npmrc`, `~/.yarnrc.yml`, `~/.pypirc`, `~/.netrc`, `~/.cargo/credentials*`,
   `~/.git-credentials`, git's `credentials` file and `~/.docker/config.json` for a stored token or password, and
   asks git for its global `credential.helper`. It reports the file and key name only; no value is printed or kept.
-- **Agent transcripts:** BL-SE-10 reads only the files that are transcripts: in each Claude Code config folder's
-  `projects`, the session files (`<project>/<session id>.jsonl`), subagent sessions (`<session id>/subagents/agent-*.jsonl`)
+- **Agent transcripts:** BL-SE-10 reads only the files that are transcripts: in each Claude Code config folder,
+  `history.jsonl` and, in `projects`, the session files (`<project>/<session id>.jsonl`), subagent sessions (`<session id>/subagents/agent-*.jsonl`)
   and saved tool output (`<session id>/tool-results/*.txt`); the same inside each Claude Desktop local agent mode
   session (`local-agent-mode-sessions/*/*/local_*/.claude/projects`); and Codex's `sessions/**/rollout-*.jsonl`,
   `archived_sessions/rollout-*.jsonl` and `history.jsonl`. Settings, plugins, task lists and your own files beside them

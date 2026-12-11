@@ -1,8 +1,9 @@
 #!/bin/bash -p
 # Counts, or redacts, values that look like secrets in the transcripts coding agents keep, and nothing else in their
-# folders: Claude Code's sessions, subagent sessions and saved tool output in each config folder's `projects`, the same
-# inside each Claude Desktop local agent mode session, and Codex's sessions and history. BL-SE-10's check runs `count`;
-# its fix, and the weekly job once the person opted in, run `apply`.
+# folders: Claude Code's prompt history and its sessions, subagent sessions and saved tool output in each config
+# folder (`history.jsonl` and `projects`), the sessions inside each Claude Desktop local agent mode session, and
+# Codex's sessions and history. BL-SE-10's check runs `count`; its fix, and the weekly job once the person opted in,
+# run `apply`.
 # Usage: transcript-scrub.sh count|apply [SECONDS] | roots. SECONDS is the time budget (default none). `roots` prints the
 # transcript folders that would be read, one per line, so a stored result can say which folders it answers for.
 # Prints transcript-scrub.pl's lines; never a value, a line or a file name.
@@ -15,18 +16,20 @@ usage() { echo "usage: transcript-scrub.sh count|apply [SECONDS] | roots" >&2; e
 case "${1:-}" in count|apply|roots) ;; *) usage ;; esac
 case "${2:-0}" in *[!0-9]*) usage ;; esac
 
+DESKTOP="$HOME/Library/Application Support/Claude/local-agent-mode-sessions"
 roots() {  # KIND<TAB>PATH for each transcript folder or file; "!" for one left out as private
   local d s
   while IFS= read -r d; do
     [ "$d" = '!skipped' ] && { echo '!'; continue; }
-    [ -n "$d" ] && printf 'claude\t%s\n' "$d/projects"
+    # Its sessions, and history.jsonl: every prompt the person typed or pasted, one JSON object a line.
+    [ -n "$d" ] && printf 'claude\t%s\n' "$d/projects" && printf 'file\t%s\n' "$d/history.jsonl"
   done <<EOF
 $(fortkeep_claude_scan)
 EOF
   # Claude Desktop's local agent mode: each session keeps a Claude Code config folder of its own. Only its `projects`
   # holds transcripts; the rest of the session (settings, plugins, the person's output files) is never read.
-  for s in "$HOME/Library/Application Support/Claude/local-agent-mode-sessions"/*/*/local_*/.claude; do
-    [ -d "$s/projects" ] && printf 'claude\t%s\n' "$s/projects"
+  for s in "$DESKTOP"/*/*/local_*/.claude; do
+    [ -d "$s/projects" ] && printf 'desktop\t%s\n' "$s/projects"
   done
   while IFS= read -r d; do
     [ "$d" = '!skipped' ] && { echo '!'; continue; }
@@ -51,6 +54,9 @@ list() {  # the engine's input: each transcript folder once (compared by its phy
   done <<EOF
 $(fortkeep_private_list)
 EOF
+  # Claude Desktop starts a session folder per task: they are named, and a stored result keyed, by the one folder that
+  # holds them, so a new task doesn't make the next review read everything again.
+  [ "$1" != roots ] || [ ! -d "$DESKTOP" ] || fortkeep_tilde "$DESKTOP"
   while IFS="$(printf '\t')" read -r kind p; do
     [ "$kind" = '!' ] && { [ "$1" = roots ] || printf '\003\0'; continue; }
     [ -e "$p" ] || continue
@@ -62,6 +68,7 @@ EOF
     case "|$seen|" in *"|$r|"*) continue ;; esac
     seen="$seen|$r"
     case "$p" in "$home"/*) d="~${p#"$home"}" ;; *) d="$(fortkeep_tilde "$p")" ;; esac
+    if [ "$kind" = desktop ]; then [ "$1" != roots ] || continue; kind=claude; d="$(fortkeep_tilde "$DESKTOP")"; fi
     if [ "$1" = roots ]; then printf '%s\n' "$d"; continue; fi
     if [ -f "$r" ]; then printf '\001%s\0%s\0%s\0%s\0' "$kind" "$d" "$r" "$r"; continue; fi
     # Walked as spelled, so the private list prunes inside it; find doesn't enter a symlink it starts at.

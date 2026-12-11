@@ -144,6 +144,37 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
   run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
 }
+@test "weekly.sh reads the agent config folder set in the interactive shell's start-up file, where most people set it" {
+  weekly_tree
+  printf 'export CLAUDE_CONFIG_DIR="%s"\n' "$HOME/.claude-work" >> "$HOME/.zshrc"
+  f="$HOME/.claude-work/projects/app/0b7c2f6e-3d4a-4e8b-9c1d-2a3b4c5d6e7f.jsonl"; mkdir -p "${f%/*}" "$HOME/.config/fortkeep"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
+}
+@test "weekly.sh uses no shell value with a newline in it, keeps reading through output at logout, and logs an interactive shell it can't read" {
+  weekly_tree; mkdir -p "$HOME/a" "$HOME/b" "$HOME/.config/fortkeep"
+  f="$HOME/b/sessions/rollout-z.jsonl"; mkdir -p "${f%/*}"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  printf 'export CODEX_HOME="%s\n%s"\n' "$HOME/b" "$HOME/a" >> "$HOME/.zlogin"; echo 'echo bye' > "$HOME/.zlogout"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
+  # The same start-up files with one good value: the output at logout doesn't hide it.
+  printf 'export CODEX_HOME="%s"\n' "$HOME/b" >> "$HOME/.zlogin"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
+  [[ "$output" != *"an interactive zsh could not be read"* ]]
+  echo 'sleep 5' >> "$HOME/.zshrc"
+  FORTKEEP_SHELL_TIMEOUT=2 run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]
+  [[ "$output" == *"Agent config folders: an interactive zsh could not be read, so only the login shell's settings are used"* ]]
+}
+@test "weekly.sh uses no shell value with a control character in it, though it names a folder" {
+  weekly_tree; d="$(printf '%s/b\tx' "$HOME")"; mkdir -p "$HOME/.config/fortkeep"
+  f="$d/sessions/rollout-z.jsonl"; mkdir -p "${f%/*}"
+  printf '{"t":"%s"}\n' "gh""p_Q7mK2pR9wX4vL8nT""3hJ6sD1fG5bZ0cY2eU4i" > "$f"; touch -t 202001010000 "$f"
+  echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
+  printf 'export CODEX_HOME="%s"\n' "$d" >> "$HOME/.zlogin"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" != "[REDACTED]" ]
+}
 @test "weekly.sh notifies only about controls that newly fail, by title, and says how to open fortkeep" {
   # No FORTKEEP_NO_NOTIFY here: this test must observe the notification through the osascript stub.
   weekly_tree

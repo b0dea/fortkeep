@@ -45,10 +45,11 @@ line() {  # FILE — a JSONL transcript line holding a token in an env line, a q
     "$P/app/memory/notes.txt" "$HOME/.codex/sessions/2026/11/03/notes.jsonl" "$HOME/.codex/session_index.jsonl")
   for f in "${others[@]}"; do line "$f"; done
   line "$P/app/$U1/subagents/agent-a1.jsonl"; line "$P/app/$U1/tool-results/toolu_1.txt"
+  line "$HOME/.claude/history.jsonl"  # Claude Code's own prompt history: what the person typed or pasted
   find "$HOME" -type f -exec touch -t 202001010000 {} +
   for f in "${others[@]}"; do cp "$f" "$f.orig"; done
-  chk; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "9 value(s) that look like secrets in 3 transcript file(s)" ]
-  scrub apply; [ "$status" -eq 0 ]; [[ "${lines[${#lines[@]}-1]}" == "Redacted 9 value(s) in 3 transcript file(s): "* ]]
+  chk; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "12 value(s) that look like secrets in 4 transcript file(s)" ]
+  scrub apply; [ "$status" -eq 0 ]; [[ "${lines[${#lines[@]}-1]}" == "Redacted 12 value(s) in 4 transcript file(s): "* ]]
   ! grep -qF "$GH" "$real"
   for f in "${others[@]}"; do cmp -s "$f" "$f.orig"; done
 }
@@ -65,6 +66,7 @@ line() {  # FILE — a JSONL transcript line holding a token in an env line, a q
     printf 'TOKEN_ADDRESS=0x%s\nTOKEN_CONTRACT: 0x%s\n' 5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed 5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed
     printf 'TOKEN_ID=%s\napi_key_id: key_%s\nresumeToken: %s\n' "$U1" "Ab12Cd34Ef56""Gh78Ij90" "Q2x8Vm4Lp9""Kz7Rt3Ws6Y"
     printf 'secret_hash: %s\nToken: %s\n' 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 4f9c2a1e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39
+    printf 'app_secret_sha256: %s\nsecret_checksum: %s\n' 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
     printf 'API_KEY=AI%s\nMAPBOX_TOKEN=pk.%s\ncsrf_token: %s\n' "zaSyB1x2C3d4E5f6G7h8""I9j0K1l2M3n4O5p6Q" "eyJ1IjoibWFw""Ym94In0.Ab12Cd34Ef56Gh78" "Q2x8Vm4Lp9""Kz7Rt3Ws6Yh1Nj5Bf0"
     printf -- '-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu1SU1LfVLPHCozMxH2Mo1234567890\\n-----END PUBLIC KEY-----\n'
     printf 'Authorization: Bearer $TOKEN\nAuthorization: Bearer <token>\ntoken_type: Bearer\n'
@@ -110,8 +112,9 @@ toolu_01AbCdEfGhIjKlMnOpQrStUv
 EOF
   } > "$f"
   chk; [ "$(field status)" = PASS ]
-  printf 'gh%s\n' "p_$B36" >> "$f"
-  fresh; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == "1 value(s) "* ]]
+  # What must count: a token, and a secret `openssl rand -hex 32` made (64 hex digits under a secret's name).
+  printf 'gh%s\n' "p_$B36" >> "$f"; printf 'secret_key_base = "%s%s"\n' 3c9e1f7a5b2d8e4c6a0f9b3d7e1c5a8f 2b6d0e4a9c3f7b1d5e8a2c6f0b4d9e3a >> "$f"
+  fresh; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == "2 value(s) "* ]]
 }
 @test "BL-SE-10 only compressed sessions, which macOS can't open → NA saying so, never a PASS for files it never read" {
   rm -rf "$HOME/.claude"; d="$HOME/.codex/sessions/2026/11/03"; mkdir -p "$d"; echo x > "$d/rollout-a.jsonl.zst"
@@ -146,6 +149,11 @@ EOF
       rm "$T1"; line "$T1"
     done
   done
+  # A clean store beside a private folder that only the per-file check catches (NFD on disk): PASS, saying one was
+  # excluded, never that the time ran out.
+  rm -rf "$P"; line "$P/$nfd/$U2.jsonl"; mkdir -p "$P/app"; echo '{}' > "$T1"; printf '%s\n' "$P/$nfc" > "$FORTKEEP_PRIVATE_PATHS"
+  fresh; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"(a private folder was excluded)"* ]]; [[ "$output" != *"time ran out"* ]]
+  old "$P/$nfd/$U2.jsonl"; scrub apply; [[ "$output" != *"not reached in time"* ]]
 }
 @test "BL-SE-10 a stored scan is reused with its age; new rules, private folders or transcript folders, or a weekly run, scan again" {
   echo '{}' > "$T1"; S="$HOME/.config/fortkeep/transcript-scan.json"
@@ -160,6 +168,11 @@ EOF
   # Another config folder the person's agent uses, which the weekly job didn't see.
   line "$HOME/.claude-work/projects/app/$U2.jsonl"
   CLAUDE_CONFIG_DIR="$HOME/.claude-work" short; [ "$(field status)" = FAIL ]
+  # A new Claude Desktop task adds a session folder: not a reason to read everything again.
+  mkdir -p "$HOME/Library/Application Support/Claude/local-agent-mode-sessions/a1/b2/local_c3/.claude/projects"
+  CLAUDE_CONFIG_DIR="$HOME/.claude-work" short; [ "$(field status)" = FAIL ]  # Claude Desktop itself is new here
+  mkdir -p "$HOME/Library/Application Support/Claude/local-agent-mode-sessions/a1/b2/local_c4/.claude/projects"
+  CLAUDE_CONFIG_DIR="$HOME/.claude-work" short; [[ "$(field evidence)" == *"(scanned 0 day(s) ago)" ]]
   # A folder made private since is never named again by a stored result.
   printf '%s\n' "$HOME/.claude-work" > "$FORTKEEP_PRIVATE_PATHS"
   CLAUDE_CONFIG_DIR="$HOME/.claude-work" short; [ "$(field status)" = PASS ]; [[ "$output" != *claude-work* ]]
@@ -230,10 +243,10 @@ EOF
 }
 @test "transcript-scrub apply removes the temporary files of a run that was killed, and only those; a count removes nothing" {
   dead="$(/bin/sh -c 'echo $$')"  # a process that has ended
-  t="$P/app/.$U1.jsonl.fortkeep-$dead"; live="$P/app/.$U2.jsonl.fortkeep-$$"; other="$P/app/.notes.fortkeep-x"
-  echo '{}' > "$t"; echo '{}' > "$live"; echo '{}' > "$other"
+  t="$P/app/.$U1.jsonl.fortkeep-$dead"; live="$P/app/.$U2.jsonl.fortkeep-$$"; other="$P/app/.notes.fortkeep-x"; mkdir -p "$P/app/docs"; alike="$P/app/docs/.plan.md.fortkeep-$dead"
+  echo '{}' > "$t"; echo '{}' > "$live"; echo '{}' > "$other"; echo '{}' > "$alike"
   scrub count; [ -e "$t" ]
-  scrub apply; [ ! -e "$t" ]; [ -e "$live" ]; [ -e "$other" ]
+  scrub apply; [ ! -e "$t" ]; [ -e "$live" ]; [ -e "$other" ]; [ -e "$alike" ]
 }
 @test "transcript-scrub reads bytes as they are, whatever perl's environment says" {
   printf '{"b":"x\377 %s"}\n' "$GH" > "$T1"; old "$T1"
