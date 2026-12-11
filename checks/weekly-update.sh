@@ -120,10 +120,13 @@ EOT
 }
 
 safe_chain() {  # ARGS... — Safe Chain run as its own shims run it: safe-chain TOOL ARGS, with the shims off PATH so it
-  # finds the real tool and without PKG_EXECPATH, which its bundled runtime would misread. Called directly, not through
-  # a shim: a shim that can't find safe-chain warns and runs the real tool unprotected. The person's age gate is passed
-  # on explicitly, as launchd's environment doesn't have it.
-  fortkeep_timeout "$STEP_TIMEOUT" /usr/bin/env -u PKG_EXECPATH PATH="$noshims" "$AGE_VAR=$age" "$SC" "$@" </dev/null
+  # finds the real tool. Called directly, not through a shim: a shim that can't find safe-chain warns and runs the real
+  # tool unprotected. It starts from the home folder with an empty environment on purpose: Safe Chain adds exclusions,
+  # registries and a malware-list address from its own variables to the config file's that BL-SC-04 judged, npm takes
+  # NO_PROXY and npm_config_* past Safe Chain's proxy, and Safe Chain reads a repo's .aikido file up from the working
+  # folder. Add nothing back: only the person's age gate is passed on, which launchd's environment doesn't have.
+  ( cd "$HOME" && fortkeep_timeout "$STEP_TIMEOUT" /usr/bin/env -i HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-}" \
+      TMPDIR="${TMPDIR:-/tmp}" PATH="$noshims" "$AGE_VAR=$age" "$SC" "$@" </dev/null )
 }
 gated() {  # NAME TITLE ARGS... — NAME's upgrade through Safe Chain, only under the gate BL-SC-04 asks for
   local n="$1" title="$2" out rc c
@@ -131,6 +134,7 @@ gated() {  # NAME TITLE ARGS... — NAME's upgrade through Safe Chain, only unde
   step "$title"
   FORTKEEP_USER_PATH="$lp" fortkeep_real_cmd "$n" >/dev/null || { skip "$title: $n is not on your PATH"; return 0; }
   [ -x "$SC" ] || { fail "$title: not run, as Safe Chain isn't installed (BL-SC-01)"; return 0; }
+  ( cd "$HOME" ) 2>/dev/null || { fail "$title: not run, as your home folder can't be opened"; return 0; }
   fortkeep_age_gate_ok "$age" || { fail "$title: not run, as the package-age gate is not pinned at $FORTKEEP_MIN_AGE_HOURS hours or more: see BL-SC-04"; return 0; }
   # Safe Chain adds its config file's exclusions and registries to what the environment sets: BL-SC-04's test.
   c="$(fortkeep_safe_chain_config_weak)"

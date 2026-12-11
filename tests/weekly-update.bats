@@ -27,13 +27,14 @@ esac\n' "$F" "$F" "$F" "$F" "$F" > "$B/brew"; chmod +x "$B/brew"
   S="$HOME/.safe-chain/shims"; mkdir -p "$S" "$HOME/.safe-chain/bin"
   printf '#!/bin/bash\necho "shim $*" >> "%s"\n' "$C" > "$S/uv"; cp "$S/uv" "$S/npm"
   # safe-chain logs the tool, its arguments, the age gate it got, whether the shims were off its PATH and whether
-  # PKG_EXECPATH reached it. It prints "timed out" and fails while the file timeouts holds a number above 0.
+  # PKG_EXECPATH reached it. It prints "timed out" and fails while the file timeouts holds a number above 0. Otherwise it
+  # keeps its environment in sc-env and its working folder in sc-cwd.
   printf '#!/bin/bash\n[ "$1" = --version ] && { echo "safe-chain 1.5.20"; exit 0; }
 case ":$PATH:" in *":%s:"*) s=shims-on ;; *) s=shims-off ;; esac
 echo "safe-chain $* age=${%s:-unset} $s pkg=${PKG_EXECPATH:-unset}" >> "%s"
 n="$(cat "%s/timeouts" 2>/dev/null || echo 0)"
-if [ "$n" -gt 0 ]; then echo $((n - 1)) > "%s/timeouts"; echo "request timed out"; exit 1; fi\n' \
-    "$S" "SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS" "$C" "$F" "$F" > "$HOME/.safe-chain/bin/safe-chain"
+if [ "$n" -gt 0 ]; then echo $((n - 1)) > "%s/timeouts"; echo "request timed out"; exit 1; fi\nenv > "%s/sc-env"; pwd -P > "%s/sc-cwd"\n' \
+    "$S" "SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS" "$C" "$F" "$F" "$F" "$F" > "$HOME/.safe-chain/bin/safe-chain"
   chmod +x "$S/uv" "$S/npm" "$HOME/.safe-chain/bin/safe-chain"
   login 48
   # It runs only a copy that is exactly a signed release, as on a person's Mac.
@@ -99,6 +100,16 @@ bogus'
   grep -qx 'safe-chain npm update -g age=48 shims-off pkg=unset' "$C"
   none -e '^shim' -e '^real' "$C"
   [[ "$output" == *"Ignored in ~/.config/fortkeep/weekly-update-also: bogus"* ]]
+}
+@test "Safe Chain starts from the home folder with an empty environment: no exclusions, proxy bypass or repo .aikido reach it" {
+  export FORTKEEP_NO_NOTIFY=1
+  also npm
+  mkdir -p "$F/repo"; echo '{"npm":{"minimumPackageAgeExclusions":["left-pad"]}}' > "$F/repo/.aikido"; cd "$F/repo"
+  SAFE_CHAIN_NPM_MINIMUM_PACKAGE_AGE_EXCLUSIONS=left-pad NO_PROXY='*' npm_config_registry=https://mirror.example \
+    run "$W/checks/weekly-update.sh"; [ "$status" -eq 0 ]
+  grep -qx 'SAFE_CHAIN_MINIMUM_PACKAGE_AGE_HOURS=48' "$F/sc-env"
+  none -e '^SAFE_CHAIN_NPM_MINIMUM_PACKAGE_AGE_EXCLUSIONS=' -e '^NO_PROXY=' -e '^npm_config_' "$F/sc-env"
+  [ "$(cat "$F/sc-cwd")" = "$(cd "$HOME" && pwd -P)" ]
 }
 @test "a word after # in the opt-in file turns nothing on" {
   export FORTKEEP_NO_NOTIFY=1
