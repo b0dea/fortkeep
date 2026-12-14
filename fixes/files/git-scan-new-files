@@ -376,14 +376,27 @@ def marker_list(line, ids, patterns):
 RULE_WARN = 'lists a payload marker as a scanner rule (line length %d): check it is one'
 # A Semgrep rule's pattern entry, the marker in its value. Only in a YAML file that reads as a rule file: a `rules:`
 # line and a `- id:` line, as each Semgrep rule starts (also when the rules sit in a ConfigMap's block of text).
-RULE_LINE = re.compile(r'[ \t]*(?:-[ \t]+)?(?:pattern(?:-regex|-not|-inside|-not-inside|-not-regex)?|regex)[ \t]*:[ \t]')
+RULE_KEY = r'[ \t]*(?:-[ \t]+)?(?:pattern(?:-regex|-not|-inside|-not-inside|-not-regex)?|regex)[ \t]*:'
+RULE_LINE = re.compile(RULE_KEY + r'[ \t]')
+RULE_BLOCK = re.compile(RULE_KEY + r'[ \t]*[|>][+-]?[ \t]*$')  # `pattern: |`, the pattern on the lines under it
 RULE_FILE = (re.compile(r'(?m)^[ \t]*rules:[ \t]*$'), re.compile(r'(?m)^[ \t]*-[ \t]+id:[ \t]*\S'))
 
-def scanner_rule(line, ext, text):
-    """True when LINE is a short rule-pattern entry, without a padded gap, in a YAML rule file: a WARN to look at, as a
-    payload a loader hides there would still be named."""
-    return (ext in ('.yml', '.yaml') and len(line) < 300 and bool(RULE_LINE.match(line)) and not GAP.search(line)
-            and all(r.search(text) for r in RULE_FILE))
+def rule_block(lines, i):
+    """True when line I (from 1) is text under a rule-pattern key that opens a block: the nearest line above it that
+    is indented less, at most 40 lines up, is that key."""
+    depth = lambda s: len(s) - len(s.lstrip(' \t'))
+    mine = depth(lines[i - 1])
+    for prev in lines[max(i - 41, 0):i - 1][::-1]:
+        if prev.strip() and depth(prev) < mine:
+            return bool(RULE_BLOCK.match(prev))
+    return False
+
+def scanner_rule(lines, i, ext, text):
+    """True when line I (from 1) is a short rule-pattern entry, or text of one's block, without a padded gap, in a YAML
+    rule file: a WARN to look at, as a payload a loader hides there would still be named."""
+    line = lines[i - 1]
+    return (ext in ('.yml', '.yaml') and len(line) < 300 and not GAP.search(line)
+            and (bool(RULE_LINE.match(line)) or rule_block(lines, i)) and all(r.search(text) for r in RULE_FILE))
 
 def suspicious(text):
     """2 when a part of a large file holds a payload marker, weighed as a file is (so a bundle's _$_ names don't count);
@@ -884,7 +897,7 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
             drop = drops and not ids and dead_drop(line, wallet)
             if ids and marker_list(line, ids, HI):
                 add('WARN', '%s:%d' % (rel, i), LIST_WARN % len(line))
-            elif ids and scanner_rule(line, ext, text):
+            elif ids and scanner_rule(lines, i, ext, text):
                 add('WARN', '%s:%d' % (rel, i), RULE_WARN % len(line))
             elif ids or drop == 'HIGH':
                 add('HIGH', '%s:%d' % (rel, i), 'payload markers: %s (line length %d)' % (','.join(ids[:3] or ['dead-drop']), len(line)))
