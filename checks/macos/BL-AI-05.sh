@@ -39,14 +39,18 @@ if fortkeep_is_private "$c"; then priv=" (a private folder was excluded)"
 elif [ -f "$c" ]; then srcs="$srcs"$'\n'"$c"; fi
 pnote() { local n; n="$(fortkeep_claude_note "$1")"; case "$n" in *"private folder was excluded"*) ;; *) n="$n$priv" ;; esac; printf '%s' "${n# }"; }
 # Claude Code never starts the servers of a project folder that is gone, so they don't count. A private folder is never
-# looked at or named: its servers count as before, under their bare name.
+# looked at or named: its servers count as before, and the note says only that the folder is private.
 where() {  # SCOPE — " (in FOLDER)" for a project server, "" for any other; status 1 when its folder is gone
-  local d
+  local d a
   [ "$1" = - ] && return 0
   d="$(printf '%s' "${1#p}" | base64 --decode 2>/dev/null; printf x)"; d="${d%x}"
-  fortkeep_is_private "$d" && return 0
-  [ -d "$d" ] || return 1
-  fortkeep_private_physical "$d" && return 0
+  if fortkeep_is_private "$d"; then printf ' (in a private folder)'; return 0; fi
+  if [ ! -d "$d" ]; then
+    # Gone only when the nearest folder above it that is there can be listed: under one macOS keeps this run out of
+    # (the weekly job, of Desktop, Documents and Downloads) a folder that can't be seen may still be there, so it counts.
+    a="${d%/*}"; while [ -n "$a" ] && [ ! -d "$a" ]; do a="${a%/*}"; done
+    [ -n "$a" ] && fortkeep_kept_out_of "$a" || return 1
+  elif fortkeep_private_physical "$d"; then printf ' (in a private folder)'; return 0; fi
   printf ' (in %s)' "$(fortkeep_tilde "$d" | LC_ALL=C tr -d '\000-\037\177')"
 }
 rows=""; unread=""; tab="$(printf '\t')"
