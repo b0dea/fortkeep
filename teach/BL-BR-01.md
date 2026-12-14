@@ -8,4 +8,4 @@
 
 **How to fix:** move your saved passwords into your password manager (1Password, Bitwarden and Apple's Passwords app can import them), switch off saving in each browser and profile the agent names, then delete what's still saved there. Turning saving off doesn't delete what's saved: the check fails while any saved password is left in a browser profile, and names how many. Safari isn't checked, and Apple Passwords users pass: those passwords are in the Keychain, not a browser file.
 
-**What the agent is doing:** reading one setting in each browser profile's settings file, and counting the saved passwords in each profile's password file. It counts rows only; it never opens or reads a password.
+**What the agent is doing:** reading one setting in each browser profile's settings files, including the value a password-manager extension such as 1Password sets for it, and counting the saved passwords in each profile's password file. It counts rows only; it never opens or reads a password.
