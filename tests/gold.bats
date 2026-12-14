@@ -15,12 +15,16 @@ chk() { run env PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/
   echo 'sleep 5' > "$HOME/.zshenv"
   FORTKEEP_SHELL_TIMEOUT=1 chk GD-SC-01; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]; [[ "$(field note)" == *Timed* ]]
 }
-@test "GD-SE-01 gh not installed → NA; expiry header → PASS with the date; none → FAIL; 401 → NA; body never printed" {
+@test "GD-SE-01 gh not installed → NA; expiry header → PASS with the date; none → FAIL; body never printed" {
   chk GD-SE-01; [ "$(field status)" = NA ]
-  stub gh 'printf "HTTP/2.0 %s\r\n" "${CODE:-200 OK}"; [ -n "${EXP:-}" ] && printf "github-authentication-token-expiration: %s\r\n" "$EXP"; printf "\r\n{\"login\":\"someone-private\"}\n"'
+  stub gh 'printf "HTTP/2.0 200 OK\r\n"; [ -n "${EXP:-}" ] && printf "github-authentication-token-expiration: %s\r\n" "$EXP"; printf "\r\n{\"login\":\"someone-private\"}\n"'
   EXP="2027-01-31 12:00:00 UTC" chk GD-SE-01; [ "$(field status)" = PASS ]; [[ "$(field evidence)" == *2027-01-31* ]]; [[ "$output" != *someone-private* ]]
   chk GD-SE-01; [ "$(field status)" = FAIL ]; [[ "$output" != *someone-private* ]]
-  CODE="401 Unauthorized" chk GD-SE-01; [ "$(field status)" = NA ]
+}
+@test "GD-SE-01 a token GitHub refuses (401) → ERROR saying how to log in again, not 'not logged in'" {
+  stub gh 'printf "HTTP/2.0 401 Unauthorized\r\n\r\n{\"message\":\"Bad credentials\"}\n"; exit 1'
+  chk GD-SE-01; [ "$(field status)" = ERROR ]; [ "$(field evidence)" = "GitHub refused the token the GitHub CLI uses" ]
+  [[ "$(field note)" == *"gh auth status"* ]]; [[ "$(field note)" == *"gh auth login"* ]]; [[ "$output" != *Bad* ]]
 }
 @test "GD-SE-01 no answer in time, other HTTP status or silent failure → ERROR with evidence" {
   stub gh 'sleep 5'
@@ -491,6 +495,24 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   sweep; [ "$(field status)" = PASS ]; [[ "$(field note)" == *"1 lower-confidence finding(s)"*".vscode/tasks.json"* ]]
   p1='Cot%3'; p2='t=shtP'; printf 'var s = "%s%s";\n' "$p1" "$p2" > "$HOME/code/a/m.js"; commit "$HOME/code/a"
   sweep; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"m.js:1 (payload markers: v2-string"* ]]
+}
+@test "GD-RC-01 counts a finding in several worktrees of one repo once, in one repo, and says so; findings that differ stay apart" {
+  repo "$HOME/dev/infra"; gap "$HOME/dev/infra"
+  git -C "$HOME/dev/infra" worktree add -q -b a "$HOME/dev/a-wt"; git -C "$HOME/dev/infra" worktree add -q -b b "$HOME/dev/b-wt"
+  sweep; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "1 repo-poisoning indicator(s) in 1 repo(s)" ]
+  [[ "$(field note)" == *"/dev/infra:postcss.config.js:1 (code hidden after a long run of spaces (line length 94)), in 3 worktrees of one repo. "* ]]
+  printf 'x;%60sy()\n' '' > "$HOME/dev/b-wt/tailwind.config.js"; commit "$HOME/dev/b-wt"
+  repo "$HOME/dev/other"; gap "$HOME/dev/other"
+  sweep; [ "$(field evidence)" = "3 repo-poisoning indicator(s) in 2 repo(s)" ]
+  [[ "$(field note)" == *"/dev/b-wt:tailwind.config.js:1 (code hidden after a long run of spaces (line length 65));"* ]]
+  [[ "$(field note)" == *"/home/dev/other:postcss.config.js:1 (code hidden after a long run of spaces (line length 94))."* ]]
+}
+@test "GD-RC-01 says how many findings it didn't show, and that fortkeep scan lists every one" {
+  repo "$HOME/dev/app"; printf 'x;%60sy()\n' '' '' '' > "$HOME/dev/app/postcss.config.js"; commit "$HOME/dev/app"
+  sweep; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *":3 (code hidden"*"(line length 65)). Don't install"* ]]
+  printf 'x;%60sy()\n' '' '' '' '' '' > "$HOME/dev/app/postcss.config.js"; commit "$HOME/dev/app"
+  sweep; [ "$(field evidence)" = "5 repo-poisoning indicator(s) in 1 repo(s)" ]
+  [[ "$(field note)" == *":3 (code hidden"*"(line length 65)) and 2 more: fortkeep scan FOLDER lists every one. Don't install"* ]]
 }
 @test "GD-RC-01 reads ignored tasks, hooks and agent configs, which git never lists: a known loader marker fails, your own settings only warn, build output is left out" {
   repo "$HOME/code/a"; printf '.vscode/\n.claude/\ndist/\n' > "$HOME/code/a/.gitignore"; commit "$HOME/code/a"

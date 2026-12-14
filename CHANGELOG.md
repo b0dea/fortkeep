@@ -3,6 +3,25 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.11
+
+Fixes for results people reported as wrong.
+
+- **A repo's own malware-scanner rules are no longer an urgent finding.** Semgrep rules that list a payload marker as
+  a pattern, in a YAML rule file (also inside a Kubernetes ConfigMap), are a lower-confidence finding to look at.
+  The same marker anywhere else is urgent, as before.
+- **The repo sweep counts a repo's worktrees as one repo,** and a finding repeated in each of them as one finding.
+  When there are more findings than the three it shows, it says how many and how to list them.
+- **The browser password check passes when your password manager's extension turns saving off.** With 1Password set
+  as the default password manager, Edge, Brave and Chrome keep that setting under the extension, where the check
+  didn't look.
+- **The MCP check leaves out servers of project folders that no longer exist,** which Claude Code never starts, and
+  names the folder of each unpinned server it reports, so you can find it.
+- **The weekly check sees the tools your Terminal sees.** It used your login shell's PATH only, so pnpm and yarn set
+  up in `~/.zshrc` (nvm, corepack, mise) looked uninstalled and two checks changed to "doesn't apply".
+- **A GitHub token that GitHub refuses is reported as that,** an expired or revoked token, with what to type. It was
+  reported as "not logged in" while another check read the same token.
+
 ## 0.1.10
 
 - **Change a file your agent may not edit, with its help: `fortkeep change FILE NEW_VERSION`.** The guards stop an

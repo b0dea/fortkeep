@@ -177,12 +177,48 @@ done_line="$(printf '%s\n' "$out" | grep '^DONE	' | tail -n 1)"
 { [ "$rc" -eq 0 ] && [ -n "$done_line" ]; } || finish ERROR "The repo scanner failed (exit $rc)" "fixes/files/git-scan-new-files --sweep gave no summary$skipped"
 printf '%s\n' "$out" | grep -q '^PRIVATE	' && skipped=" (a private folder was excluded)"
 swept="$(printf '%s' "$done_line" | cut -f2)"; total="$(printf '%s' "$done_line" | cut -f3)"
-show() {  # SEVERITY — up to three findings as repo:file (what)
-  fortkeep_join "$(printf '%s\n' "$out" | awk -F'\t' -v s="$1" '$1 == s' | head -3 | while IFS=$'\t' read -r _ repo file what; do
-    printf '%s:%s (%s)\n' "$(fortkeep_tilde "$repo")" "$file" "$what"
-  done)" '; '
+common_of() {  # REPO — the git folder its worktrees share, worked out from the words of its .git file alone
+  # Nothing that file names is opened, entered or looked at: a hostile repo can name a network mount or a private
+  # folder there. A worktree's .git file says `gitdir: MAIN/.git/worktrees/NAME`; any other repo is its own. A repo
+  # that claims another's git folder only merges its counts with that one's: a finding that differs still shows.
+  local d="$1/.git" g
+  if [ ! -L "$d" ] && [ -f "$d" ]; then
+    g="$(head -c 4096 "$d" | sed -n '1s/^gitdir: //p;q')"
+    case "$g" in
+      */../*|*/./*|*//*) ;;
+      /*/.git/worktrees/*) g="${g%/worktrees/*}"; case "$g" in */.git) printf '%s\n' "$g"; return 0 ;; esac ;;
+    esac
+  fi
+  printf '%s\n' "$d"
 }
-count() { fortkeep_count "$(printf '%s\n' "$out" | awk -F'\t' -v s="$1" '$1 == s')"; }
+map=""  # REPO<TAB>its shared git folder, per repo with a finding
+while IFS= read -r t; do
+  k="$(common_of "$t")" || continue
+  case "$k" in ''|*$'\t'*|*$'\n'*) continue ;; esac
+  map="$map$t"$'\t'"$k"$'\n'
+done <<EOF
+$(printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" || $1 == "WARN" || $1 == "ERROR" {print $2}' | sort -u)
+EOF
+findings() {  # SEVERITY — each finding once (one file and what was found, in one repo's worktrees), in the order found:
+  # its repo's git folder, how many worktrees it was found in, the repo to name (the main checkout when it has one), file, what
+  printf '%s\n' "$out" | MAP="$map" awk -F'\t' -v s="$1" '
+    BEGIN { n = split(ENVIRON["MAP"], m, "\n"); for (i = 1; i <= n; i++) if ((t = index(m[i], "\t")) > 0) k[substr(m[i], 1, t - 1)] = substr(m[i], t + 1) }
+    $1 == s { g = ($2 in k) ? k[$2] : $2; f = g SUBSEP $3 SUBSEP $4
+      if (!(f in c)) { o[++u] = f; at[f] = $2 } else if (g == $2 "/.git") at[f] = $2
+      if (!((f, $2) in seen)) { seen[f, $2] = 1; c[f]++ } }
+    END { for (i = 1; i <= u; i++) { split(o[i], p, SUBSEP); print p[1] "\t" c[o[i]] "\t" at[o[i]] "\t" p[2] "\t" p[3] } }'
+}
+show() {  # SEVERITY — up to three findings as repo:file (what), and how many more there are
+  local all n
+  all="$(findings "$1")"; n="$(fortkeep_count "$all")"
+  fortkeep_join "$(printf '%s\n' "$all" | head -3 | while IFS=$'\t' read -r _ wt repo file what; do
+    printf '%s:%s (%s)' "$(fortkeep_tilde "$repo")" "$file" "$what"
+    [ "$wt" -lt 2 ] || printf ', in %d worktrees of one repo' "$wt"
+    printf '\n'
+  done)" '; ' | tr -d '\n'
+  [ "$n" -le 3 ] || printf ' and %d more: fortkeep scan FOLDER lists every one' $((n - 3))
+}
+count() { fortkeep_count "$(findings "$1")"; }
 repos_of() { fortkeep_join "$(printf '%s\n' "$out" | awk -F'\t' -v s="$1" '$1 == s {print $2}' | head -3 | while IFS= read -r r; do fortkeep_tilde "$r"; done)" ', '; }
 nh="$(count HIGH)"; nw="$(count WARN)"; nu="$(count UNREAD)"; np="$(count INFO)"; ne="$(count ERROR)"
 lower=""; [ "$nw" -eq 0 ] || lower=" $nw lower-confidence finding(s) to look at: $(show WARN)."
@@ -197,7 +233,7 @@ if [ $((swept + nu)) -lt "$total" ]; then
   partly="$partly."
 fi
 if [ "$nh" -gt 0 ]; then
-  nr="$(fortkeep_count "$(printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | sort -u)")"
+  nr="$(fortkeep_count "$(findings HIGH | cut -f1 | sort -u)")"  # worktrees of one repo are one repo
   where="repo(s)"; printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/extensions$' && where="repo(s) or extension folder(s)"
   printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/lib/cli\.js$' && where="$where or npm install(s)"
   finish FAIL "$nh repo-poisoning indicator(s) in $nr $where" \

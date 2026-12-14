@@ -114,8 +114,9 @@ refuse() {
 }
 gate="$(fortkeep_release_gate "$FORTKEEP_REPO" 2>&1)" || refuse "${gate#REFUSED: }"
 [ -z "$gate" ] || echo "$gate"  # a downgrade warning
-# launchd's PATH is bare: the review inspects the person's login-shell PATH, or launchd's if that shell can't be
-# read. It only adds tools (brew): the commands this script runs still come from the system folders first.
+# launchd's PATH is bare: the review inspects the PATH of the person's interactive zsh, as a Terminal window has it,
+# else their login shell's, else launchd's. It only adds tools (brew): the commands this script runs still come from
+# the system folders first.
 lp="$FORTKEEP_USER_PATH"
 probed() {  # TYPE COUNT VALUES... — prints the shell's COUNT values, one per line, or fails: output start-up files print
   # around them is cut away, and a value with a newline in it makes the count wrong, so nothing is used
@@ -131,17 +132,24 @@ folder() {  # VALUE — true when it names a folder: absolute, no control charac
   case "$1" in *[[:cntrl:]]*) return 1 ;; esac
   [ -d "$1" ]
 }
-# The agents' config folders, when the person moved them (CLAUDE_CONFIG_DIR, CODEX_HOME): the review and the
-# transcript redaction then read the folders the agents use. The login shell reads ~/.zshenv, ~/.zprofile and ~/.zlogin;
-# most people set these in ~/.zshrc, which only an interactive shell reads, so its value wins when it names a folder.
+# The PATH and the agents' config folders, when the person moved them (CLAUDE_CONFIG_DIR, CODEX_HOME): the review and
+# the transcript redaction then see the tools and folders the person and their agents use. The login shell reads
+# ~/.zshenv, ~/.zprofile and ~/.zlogin; most people set these, and put nvm, corepack, mise or volta on PATH, in ~/.zshrc,
+# which only an interactive shell reads, so its value wins when it is sane. The interactive shell starts from the login
+# shell's PATH, as a Terminal window's does after ~/.zprofile.
+sane_path() { case "$1" in /*) case "$1" in *[[:cntrl:]]*) return 1 ;; esac ;; *) return 1 ;; esac; }  # VALUE
 login="$(probed zsh-login 3 '"$PATH"' '"${CLAUDE_CONFIG_DIR:-}"' '"${CODEX_HOME:-}"')" || login=""
 l="$(printf '%s\n' "$login" | sed -n 1p)"
-case "$l" in /*) case "$l" in *[[:cntrl:]]*) ;; *) lp="$l"; PATH="$PATH:$l" ;; esac ;; esac
-if inter="$(probed zsh-interactive 2 '"${CLAUDE_CONFIG_DIR:-}"' '"${CODEX_HOME:-}"')"; then :; else
-  inter=""; echo "Agent config folders: an interactive zsh could not be read, so only the login shell's settings are used"
+sane_path "$l" && lp="$l"
+FORTKEEP_USER_PATH="$lp"  # the PATH fortkeep_shell_probe starts the interactive shell with
+if inter="$(probed zsh-interactive 3 '"$PATH"' '"${CLAUDE_CONFIG_DIR:-}"' '"${CODEX_HOME:-}"')"; then :; else
+  inter=""; echo "PATH and agent config folders: an interactive zsh could not be read, so only the login shell's are used"
 fi
+l="$(printf '%s\n' "$inter" | sed -n 1p)"
+sane_path "$l" && lp="$l"
+FORTKEEP_USER_PATH="$lp"; PATH="$PATH:$lp"
 for i in 1 2; do
-  v="$(printf '%s\n' "$inter" | sed -n "${i}p")"
+  v="$(printf '%s\n' "$inter" | sed -n "$((i + 1))p")"
   folder "$v" || v="$(printf '%s\n' "$login" | sed -n "$((i + 1))p")"
   folder "$v" || continue
   if [ "$i" -eq 1 ]; then export CLAUDE_CONFIG_DIR="$v"; else export CODEX_HOME="$v"; fi

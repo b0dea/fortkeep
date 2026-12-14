@@ -152,6 +152,13 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   echo on > "$HOME/.config/fortkeep/transcript-scrub-weekly"
   run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]; [ "$(jq -r .t "$f")" = "[REDACTED]" ]
 }
+@test "weekly.sh's review finds a tool that only the interactive shell's start-up file puts on PATH, as nvm or corepack are" {
+  weekly_tree; mkdir -p "$HOME/zbin"; printf '#!/bin/sh\n' > "$HOME/zbin/rc-only-tool"; chmod +x "$HOME/zbin/rc-only-tool"
+  printf '#!/bin/bash\ns=FAIL; PATH="$FORTKEEP_USER_PATH" command -v rc-only-tool >/dev/null && s=PASS\necho "{\\"id\\":\\"BL-OS-02\\",\\"status\\":\\"$s\\",\\"evidence\\":\\"\\",\\"note\\":\\"\\"}"\n' > "$W/checks/fake/b.sh"
+  printf 'export PATH="%s:$PATH"\n' "$HOME/zbin" > "$HOME/.zshrc"
+  run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]
+  [ "$(jq -r '.results[] | select(.id == "BL-OS-02") | .status' "$FORTKEEP_REPORTS/latest/results.json")" = PASS ]
+}
 @test "weekly.sh uses no shell value with a newline in it, keeps reading through output at logout, and logs an interactive shell it can't read" {
   weekly_tree; mkdir -p "$HOME/a" "$HOME/b" "$HOME/.config/fortkeep"
   f="$HOME/b/sessions/rollout-z.jsonl"; mkdir -p "${f%/*}"
@@ -165,7 +172,7 @@ refused() {  # the run stopped before the review: no report, no Homebrew step, n
   [[ "$output" != *"an interactive zsh could not be read"* ]]
   echo 'sleep 5' >> "$HOME/.zshrc"
   FORTKEEP_SHELL_TIMEOUT=2 run "$W/checks/weekly.sh"; [ "$status" -eq 0 ]
-  [[ "$output" == *"Agent config folders: an interactive zsh could not be read, so only the login shell's settings are used"* ]]
+  [[ "$output" == *"PATH and agent config folders: an interactive zsh could not be read, so only the login shell's are used"* ]]
 }
 @test "weekly.sh uses no shell value with a control character in it, though it names a folder" {
   weekly_tree; d="$(printf '%s/b\tx' "$HOME")"; mkdir -p "$HOME/.config/fortkeep"
