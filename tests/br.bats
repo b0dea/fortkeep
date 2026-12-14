@@ -58,6 +58,22 @@ firefox() {  # PREFS_LINE EXTENSIONS_JSON — one Firefox profile
   plutil -create xml1 "$M/com.google.Chrome.plist"; plutil -insert PasswordManagerEnabled -bool false "$M/com.google.Chrome.plist"
   chk BL-BR-01; [ "$(field status)" = PASS ]
 }
+@test "BL-BR-01 an enabled extension that turns saving off counts (1Password as the default password manager)" {
+  chrome Default '{}'
+  printf '%s\n' '{"extensions":{"settings":{"aeblfdkhhhdcdjpifhhbdiojplfjncoa":{"disable_reasons":[],"preferences":{"credentials_enable_service":false}}}}}' > "$P/Secure Preferences"
+  chk BL-BR-01; [ "$(field status)" = PASS ]
+}
+@test "BL-BR-01 a disabled extension's setting does not count" {
+  chrome Default '{}'
+  for d in '"state":0' '"disable_reasons":[1]'; do
+    printf '%s\n' "{\"extensions\":{\"settings\":{\"aeblfdkhhhdcdjpifhhbdiojplfjncoa\":{$d,\"preferences\":{\"credentials_enable_service\":false}}}}}" > "$P/Secure Preferences"
+    chk BL-BR-01; [ "$(field status)" = FAIL ]
+  done
+}
+@test "BL-BR-01 ERROR when Secure Preferences is not valid JSON" {
+  chrome Default '{"credentials_enable_service":false}'; echo 'not json' > "$P/Secure Preferences"
+  chk BL-BR-01; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]
+}
 @test "BL-BR-01 ERROR when Preferences is not valid JSON" {
   chrome Default 'not json'
   chk BL-BR-01; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]

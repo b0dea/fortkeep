@@ -49,7 +49,14 @@ while IFS="$(printf '\t')" read -r b p; do
   else
     policy_off "$b"
     case $? in 0) continue ;; 1) ;; *) cant "$b" "$p"; continue ;; esac
-    v="$(jq -r '(.credentials_enable_service == false) or (.profile.password_manager_enabled == false)' "$p/Preferences" 2>/dev/null)" || { cant "$b" "$p"; continue; }
+    # A password-manager extension (1Password's "default password manager") turns saving off through its own entry
+    # in extensions.settings, kept in Secure Preferences (or Preferences), not the top-level key. A disabled
+    # extension's value no longer applies: disabled is state 0 (older browsers) or non-empty disable_reasons.
+    set -- "$p/Preferences"; [ -e "$p/Secure Preferences" ] && set -- "$@" "$p/Secure Preferences"
+    v="$(jq -rs --argjson n $# 'select(length == $n) | (.[0].credentials_enable_service == false) or (.[0].profile.password_manager_enabled == false) or
+      ([reduce .[] as $f ({}; . * ($f.extensions.settings // {})) | .[]
+        | select((.state // 1) == 1 and ((.disable_reasons // 0) | . == 0 or . == []))
+        | .preferences.credentials_enable_service] as $x | any($x[]; . == false) and all($x[]; . != true))' "$@" 2>/dev/null)" || { cant "$b" "$p"; continue; }
     case "$v" in true) continue ;; false) ;; *) cant "$b" "$p"; continue ;; esac
   fi
   on="$on, $b ($(basename "$p"))"
