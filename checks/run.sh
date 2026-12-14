@@ -136,13 +136,16 @@ while IFS= read -r ctl; do
     | {key: .id, value: {status, evidence, note, seen: $run, check: $h}}' <<<"$res" >> "$answers"
   res="$(last_readable "$res" "$hash")"
   # A FAIL that lists its findings (GD-RC-01) is accepted only when the accept lists every one of them: a finding that
-  # appears later fails again, as does every finding under an accept recorded before accepts listed them.
+  # appears later fails again, as does every finding under an accept recorded before accepts listed them. An accept
+  # that lists findings covers nothing else that control can fail for (its sweep no longer running).
   jq -c --argjson c "$ctl" --argjson acc "$accepted" '
     def accepted: .status = "ACCEPTED" | .note = ($acc[.id].reason // "accepted");
     def say($s): .note = ([$s, .note] | map(select(. != "")) | join(" "));
     . + ($c | {id, title, layer, level, source})
     | if .status != "FAIL" or $acc[.id] == null then .
-      elif (.findings | type) != "array" then accepted
+      elif (.findings | type) != "array" then
+        if ($acc[.id].findings | type) != "array" then accepted
+        else say("Your accept of \($acc[.id].date // "an earlier date") is for the findings shown then, not for this.") end
       else $acc[.id] as $a | ($a.date // "an earlier date") as $d
         | if ($a.findings | type) != "array" then
             say("You accepted this control on \($d) as a whole; an accept now holds only for the findings shown when you give it, so look at these and accept again only if each is harmless.")

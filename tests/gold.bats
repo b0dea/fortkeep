@@ -711,13 +711,16 @@ accept_rc() { mkdir -p "$T/reports/.approvals"; printf '%s\n' "$1" > "$T/reports
   git -C "$HOME/dev/app" worktree add -q -b wt "$HOME/dev/app-wt"
   review --weekly; [ "$(field status)" = ACCEPTED ]
 }
-@test "GD-RC-01 a finding new since the accept fails again, saying how many are new, from the stored sweep too" {
+@test "GD-RC-01 a finding new since the accept fails again, saying how many are new, from the stored sweep too; so does a sweep that stopped running" {
   rc_tree; repo "$HOME/dev/app"; gap "$HOME/dev/app"
   review --weekly; accept_rc "harmless"
   printf 'x;%60sy()\n' '' > "$HOME/dev/app/tailwind.config.js"; commit "$HOME/dev/app"
   review --weekly; [ "$(field status)" = FAIL ]
   [[ "$(field note)" == "1 finding(s) here are new since you accepted this control on $(date -u +%F): "*"/if-red"* ]]
   review; [ "$(field status)" = FAIL ]
+  accept_rc "both harmless"; review; [ "$(field status)" = ACCEPTED ]
+  jq '.time -= 9 * 86400' "$HOME/.config/fortkeep/repo-sweep.json" > "$BATS_TEST_TMPDIR/s"; mv "$BATS_TEST_TMPDIR/s" "$HOME/.config/fortkeep/repo-sweep.json"
+  review; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == "The weekly sweep hasn't run"* ]]
 }
 @test "GD-RC-01 an accept recorded before accepts listed findings no longer holds, and says to accept again" {
   rc_tree; repo "$HOME/dev/app"; gap "$HOME/dev/app"
