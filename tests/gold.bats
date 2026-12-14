@@ -706,7 +706,8 @@ accept_rc() { mkdir -p "$T/reports/.approvals"; printf '%s\n' "$1" > "$T/reports
 @test "GD-RC-01 accepted holds for the findings shown then, from the stored sweep too, and in a new worktree of that repo" {
   rc_tree; repo "$HOME/dev/app"; gap "$HOME/dev/app"
   review --weekly; [ "$(field status)" = FAIL ]
-  accept_rc "our own scanner rules"
+  out="$(accept_rc "our own scanner rules")"   # it names every finding it records
+  [[ "$out" == *"for these 1 finding(s) only"* ]]; [[ "$out" == *"/dev/app:postcss.config.js:1 (code hidden after a long run of spaces"* ]]
   review; [ "$(field status)" = ACCEPTED ]; [ "$(field note)" = "our own scanner rules" ]
   git -C "$HOME/dev/app" worktree add -q -b wt "$HOME/dev/app-wt"
   review --weekly; [ "$(field status)" = ACCEPTED ]
@@ -721,6 +722,7 @@ accept_rc() { mkdir -p "$T/reports/.approvals"; printf '%s\n' "$1" > "$T/reports
   accept_rc "both harmless"; review; [ "$(field status)" = ACCEPTED ]
   jq '.time -= 9 * 86400' "$HOME/.config/fortkeep/repo-sweep.json" > "$BATS_TEST_TMPDIR/s"; mv "$BATS_TEST_TMPDIR/s" "$HOME/.config/fortkeep/repo-sweep.json"
   review; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == "The weekly sweep hasn't run"* ]]
+  run accept_rc "laptop was off"; [ "$status" -eq 2 ]; [[ "$output" == *"nothing accepted"* ]]
 }
 @test "GD-RC-01 an accept recorded before accepts listed findings no longer holds, and says to accept again" {
   rc_tree; repo "$HOME/dev/app"; gap "$HOME/dev/app"

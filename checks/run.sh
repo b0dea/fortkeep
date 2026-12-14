@@ -137,7 +137,8 @@ while IFS= read -r ctl; do
   res="$(last_readable "$res" "$hash")"
   # A FAIL that lists its findings (GD-RC-01) is accepted only when the accept lists every one of them: a finding that
   # appears later fails again, as does every finding under an accept recorded before accepts listed them. An accept
-  # that lists findings covers nothing else that control can fail for (its sweep no longer running).
+  # that lists findings covers nothing else that control can fail for, and a FAIL that lists none (its sweep no longer
+  # running, or findings it couldn't fingerprint) no accept covers.
   jq -c --argjson c "$ctl" --argjson acc "$accepted" '
     def accepted: .status = "ACCEPTED" | .note = ($acc[.id].reason // "accepted");
     def say($s): .note = ([$s, .note] | map(select(. != "")) | join(" "));
@@ -146,10 +147,11 @@ while IFS= read -r ctl; do
       elif (.findings | type) != "array" then
         if ($acc[.id].findings | type) != "array" then accepted
         else say("Your accept of \($acc[.id].date // "an earlier date") is for the findings shown then, not for this.") end
-      else $acc[.id] as $a | ($a.date // "an earlier date") as $d
-        | if ($a.findings | type) != "array" then
+      else $acc[.id] as $a | ($a.date // "an earlier date") as $d | [.findings[] | .id? // .] as $ids
+        | if ($ids | length) == 0 then say("Your accept of \($d) does not cover this: it names no finding.")
+          elif ($a.findings | type) != "array" then
             say("You accepted this control on \($d) as a whole; an accept now holds only for the findings shown when you give it, so look at these and accept again only if each is harmless.")
-          else (.findings - $a.findings | unique | length) as $n
+          else ($ids - $a.findings | unique | length) as $n
             | if $n == 0 then accepted
               else say("\($n) finding(s) here are new since you accepted this control on \($d): your accept holds only for the findings shown then.") end
           end
