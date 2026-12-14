@@ -25,6 +25,10 @@ case "${1:-}" in
     known "$1" || { echo "unknown control: $1" >&2; exit 2; }
     # /bin/ps is fixed here on purpose: no environment variable may switch the person check off.
     fortkeep_is_person /bin/ps || fortkeep_take_approval "$APPROVALS" "$1" accept "$2" || exit 4
-    jq --arg id "$1" --arg r "$2" --arg d "$(date -u +%F)" '.[$id] = {reason: $r, date: $d}' "$ACCEPTED" > "$tmp" && mv "$tmp" "$ACCEPTED"
-    echo "accepted $1" ;;
+    # A control whose latest result lists its findings (GD-RC-01) is accepted for those alone (checks/run.sh).
+    found="$(jq -c --arg id "$1" 'first(.results[]? | select(.id == $id) | .findings
+      | select(type == "array" and all(.[]; type == "string")))' "$FORTKEEP_REPORTS/latest/results.json" 2>/dev/null)"
+    jq --arg id "$1" --arg r "$2" --arg d "$(date -u +%F)" --argjson f "${found:-null}" \
+      '.[$id] = ({reason: $r, date: $d} + (if $f == null then {} else {findings: $f} end))' "$ACCEPTED" > "$tmp" && mv "$tmp" "$ACCEPTED"
+    echo "accepted $1${found:+ for the $(jq length <<<"$found") finding(s) it shows now: a new one fails again}" ;;
 esac

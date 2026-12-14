@@ -90,7 +90,9 @@ Ask for a one-line reason in the person's own words. Then ask the question `chec
 prints, unchanged: it names that reason. Only on `Accept <ID>`, run `checks/accept.sh <ID> "<reason>"` straight away,
 with exactly the same reason. In Codex they type `Accept <ID> <reason>` as their whole message; use exactly the reason
 they typed. It will show as ACCEPTED from the next run. Exit 4 means the answer is missing, expired or was for
-another reason: ask again. Never offer this for an urgent FAIL.
+another reason: ask again. Never offer this for an urgent FAIL. An accept of GD-RC-01, which the person types in the
+Terminal app, covers only the findings shown at that moment: a new one fails again, urgent, and its note says so. It
+holds while a finding keeps its file, line and description, and for the same finding in another worktree of that repo.
 
 ## Undo
 

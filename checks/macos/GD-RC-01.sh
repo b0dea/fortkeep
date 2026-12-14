@@ -17,7 +17,8 @@ r=""; only=""; weekly=""
 if [ -z "${FORTKEEP_WEEKLY_RUN:-}" ] && { [ -e "$STORE" ] || [ -L "$STORE" ]; }; then
   safe || { fortkeep_result "$ID" ERROR "The stored result of the weekly repo sweep isn't a plain file in a plain folder" "$(fortkeep_tilde "$STORE") or its folder is a symlink or not a file: look at it, then delete it so the next review sweeps again"; exit 0; }
   r="$(jq -ce 'select((.status | IN("PASS", "FAIL", "NA", "ERROR")) and (.evidence | type == "string")
-    and (.note | type == "string") and (.time | type == "number" and . == floor))' "$STORE" 2>/dev/null)" \
+    and (.note | type == "string") and (.time | type == "number" and . == floor)
+    and ((.findings // []) | type == "array" and all(.[]; type == "string")))' "$STORE" 2>/dev/null)" \
     || { fortkeep_result "$ID" ERROR "Could not read the stored result of the weekly repo sweep" "$(fortkeep_tilde "$STORE") is not a sweep result; the weekly security check (BL-AU-02) writes it again"; exit 0; }
   [ -n "$scanner" ] && [ "$(jq -r '.scanner // ""' <<<"$r")" = "$scanner" ] || r=""
   # A sweep that couldn't finish has no answer to reuse: sweep again, as a run with nothing stored does.
@@ -33,12 +34,13 @@ if [ -n "$r" ]; then
   # nothing in the rest is completed here: this run sweeps only the code folders that one left out.
   only="$(jq -r 'select(.status != "FAIL") | .left // ""' <<<"$r")"; weekly="$r"
   if [ -z "$only" ]; then
-    fortkeep_result "$ID" "$(jq -r '.status' <<<"$r")" "$(jq -r '.evidence' <<<"$r") (weekly sweep, $days day(s) ago)" "$(jq -r '.note + (.left_note // "")' <<<"$r")"
+    fortkeep_result "$ID" "$(jq -r '.status' <<<"$r")" "$(jq -r '.evidence' <<<"$r") (weekly sweep, $days day(s) ago)" "$(jq -r '.note + (.left_note // "")' <<<"$r")" \
+      "$(jq -c '.findings // empty' <<<"$r")"
     exit 0
   fi
 fi
-finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it for the runs until the next weekly one
-  local out note="${3:-}"
+finish() {  # STATUS EVIDENCE [NOTE [FINDINGS]] — report the sweep's result and keep it for the runs until the next weekly one
+  local out note="${3:-}" fp="${4:-}"
   # Completing a weekly sweep: nothing in the folders it left out means its result stands, now for those folders too
   # (stored so, with its own date: later runs this week don't sweep them again). When the weekly run found no repo at
   # all, this run's answer is the one there is. A failure to sweep them is reported and the weekly result stays stored.
@@ -58,11 +60,11 @@ finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it f
       ERROR) fortkeep_result "$ID" ERROR "$2" "$note"; exit 0 ;;
     esac
   fi
-  out="$(fortkeep_result "$ID" "$1" "$2" "$note")" || exit 1
-  if ! { safe && (umask 077; mkdir -p "${STORE%/*}") && jq -c --argjson t "$(date +%s)" --arg s "$scanner" --arg l "$roots" --arg ln "$left" '{status, evidence, note, time: $t, scanner: $s} + (if $ln != "" then {left: $l, left_note: $ln} else {} end)' <<<"$out" > "$STORE.tmp" \
+  out="$(fortkeep_result "$ID" "$1" "$2" "$note" "$fp")" || exit 1
+  if ! { safe && (umask 077; mkdir -p "${STORE%/*}") && jq -c --argjson t "$(date +%s)" --arg s "$scanner" --arg l "$roots" --arg ln "$left" '{status, evidence, note, time: $t, scanner: $s} + (if has("findings") then {findings} else {} end) + (if $ln != "" then {left: $l, left_note: $ln} else {} end)' <<<"$out" > "$STORE.tmp" \
     && mv -f "$STORE.tmp" "$STORE"; } 2>/dev/null; then
     rm -f "$STORE.tmp" 2>/dev/null
-    out="$(fortkeep_result "$ID" "$1" "$2" "${note:+$note }Could not store this result in $(fortkeep_tilde "$STORE"), so the next review sweeps again.")"
+    out="$(fortkeep_result "$ID" "$1" "$2" "${note:+$note }Could not store this result in $(fortkeep_tilde "$STORE"), so the next review sweeps again." "$fp")"
   fi
   [ -z "$left" ] || out="$(jq -c --arg l "$left" '.note = ((.note + $l) | ltrimstr(" "))' <<<"$out")"
   printf '%s\n' "$out"
@@ -236,8 +238,13 @@ if [ "$nh" -gt 0 ]; then
   nr="$(fortkeep_count "$(findings HIGH | cut -f1 | sort -u)")"  # worktrees of one repo are one repo
   where="repo(s)"; printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/extensions$' && where="repo(s) or extension folder(s)"
   printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/lib/cli\.js$' && where="$where or npm install(s)"
+  # One fingerprint per finding, for an accept to hold only for the findings shown when it was given: the repo's shared
+  # git folder (so every worktree of it gives the same one), file:line and what was found. From the scanner's words
+  # alone: no file in a swept repo is read for it.
+  fps="$(findings HIGH | /usr/bin/perl -MDigest::SHA=sha256_hex -ne 'chomp; my @f = split /\t/, $_, -1; print sha256_hex("$f[0]\t$f[3]\t$f[4]"), "\n"' \
+    | jq -Rsc 'split("\n") | map(select(. != ""))')"
   finish FAIL "$nh repo-poisoning indicator(s) in $nr $where" \
-    "$(show HIGH). Don't install, build, run or open these in an agent or editor; type /if-red.$partly$unread$blk$part$lower$skipped"
+    "$(show HIGH). Don't install, build, run or open these in an agent or editor; type /if-red.$partly$unread$blk$part$lower$skipped" "$fps"
 elif [ -n "$partly" ] || [ "$nu" -gt 0 ] || [ "$ne" -gt 0 ] || [ -n "$blocked" ]; then
   note="${partly# }$unread$blk$part$lower$skipped"
   finish ERROR "Swept $swept of $total $what, none flagged so far" "${note# }"

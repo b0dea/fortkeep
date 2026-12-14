@@ -135,9 +135,22 @@ while IFS= read -r ctl; do
   [ -z "$hash" ] || jq -c --arg run "$run_id" --arg h "$hash" 'select((.status | IN("PASS", "FAIL", "NA")) and .partial != true and .kept_out != true)
     | {key: .id, value: {status, evidence, note, seen: $run, check: $h}}' <<<"$res" >> "$answers"
   res="$(last_readable "$res" "$hash")"
+  # A FAIL that lists its findings (GD-RC-01) is accepted only when the accept lists every one of them: a finding that
+  # appears later fails again, as does every finding under an accept recorded before accepts listed them.
   jq -c --argjson c "$ctl" --argjson acc "$accepted" '
+    def accepted: .status = "ACCEPTED" | .note = ($acc[.id].reason // "accepted");
+    def say($s): .note = ([$s, .note] | map(select(. != "")) | join(" "));
     . + ($c | {id, title, layer, level, source})
-    | if .status == "FAIL" and $acc[.id] != null then .status = "ACCEPTED" | .note = ($acc[.id].reason // "accepted") else . end
+    | if .status != "FAIL" or $acc[.id] == null then .
+      elif (.findings | type) != "array" then accepted
+      else $acc[.id] as $a | ($a.date // "an earlier date") as $d
+        | if ($a.findings | type) != "array" then
+            say("You accepted this control on \($d) as a whole; an accept now holds only for the findings shown when you give it, so look at these and accept again only if each is harmless.")
+          else (.findings - $a.findings | unique | length) as $n
+            | if $n == 0 then accepted
+              else say("\($n) finding(s) here are new since you accepted this control on \($d): your accept holds only for the findings shown then.") end
+          end
+      end
   ' <<<"$res" >> "$lines"
 done <<EOF
 $selected
