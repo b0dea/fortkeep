@@ -18,7 +18,8 @@ fi
 code="$(printf '%s\n' "$first" | sed -nE 's#^HTTP/[0-9.]+ ([0-9]{3})([^0-9].*)?$#\1#p')"
 case "$code" in
   200) ;;
-  401) fortkeep_result "$ID" NA "Not logged in to the GitHub CLI"; exit 0 ;;
+  # gh only sends a request when it holds a token, so a 401 means GitHub refused that token, not that gh has none.
+  401) fortkeep_result "$ID" ERROR "GitHub refused the token the GitHub CLI uses" "It may have expired or been revoked. In the Terminal app, type gh auth status to see why, then gh auth login to log in again"; exit 0 ;;
   [0-9][0-9][0-9]) fortkeep_result "$ID" ERROR "GitHub answered with an unexpected status" "Status $code"; exit 0 ;;
   *) fortkeep_result "$ID" ERROR "GitHub gave an answer that could not be read" "The response did not start with a status line"; exit 0 ;;
 esac

@@ -15,12 +15,16 @@ chk() { run env PATH="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/
   echo 'sleep 5' > "$HOME/.zshenv"
   FORTKEEP_SHELL_TIMEOUT=1 chk GD-SC-01; [ "$(field status)" = ERROR ]; [ -n "$(field evidence)" ]; [[ "$(field note)" == *Timed* ]]
 }
-@test "GD-SE-01 gh not installed → NA; expiry header → PASS with the date; none → FAIL; 401 → NA; body never printed" {
+@test "GD-SE-01 gh not installed → NA; expiry header → PASS with the date; none → FAIL; body never printed" {
   chk GD-SE-01; [ "$(field status)" = NA ]
-  stub gh 'printf "HTTP/2.0 %s\r\n" "${CODE:-200 OK}"; [ -n "${EXP:-}" ] && printf "github-authentication-token-expiration: %s\r\n" "$EXP"; printf "\r\n{\"login\":\"someone-private\"}\n"'
+  stub gh 'printf "HTTP/2.0 200 OK\r\n"; [ -n "${EXP:-}" ] && printf "github-authentication-token-expiration: %s\r\n" "$EXP"; printf "\r\n{\"login\":\"someone-private\"}\n"'
   EXP="2027-01-31 12:00:00 UTC" chk GD-SE-01; [ "$(field status)" = PASS ]; [[ "$(field evidence)" == *2027-01-31* ]]; [[ "$output" != *someone-private* ]]
   chk GD-SE-01; [ "$(field status)" = FAIL ]; [[ "$output" != *someone-private* ]]
-  CODE="401 Unauthorized" chk GD-SE-01; [ "$(field status)" = NA ]
+}
+@test "GD-SE-01 a token GitHub refuses (401) → ERROR saying how to log in again, not 'not logged in'" {
+  stub gh 'printf "HTTP/2.0 401 Unauthorized\r\n\r\n{\"message\":\"Bad credentials\"}\n"; exit 1'
+  chk GD-SE-01; [ "$(field status)" = ERROR ]; [ "$(field evidence)" = "GitHub refused the token the GitHub CLI uses" ]
+  [[ "$(field note)" == *"gh auth status"* ]]; [[ "$(field note)" == *"gh auth login"* ]]; [[ "$output" != *Bad* ]]
 }
 @test "GD-SE-01 no answer in time, other HTTP status or silent failure → ERROR with evidence" {
   stub gh 'sleep 5'
