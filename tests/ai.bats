@@ -256,8 +256,24 @@ good_managed() {
   [ "$(field note)" = "Not pinned: maj, min" ]
 }
 @test "BL-AI-05 project-scoped servers in the state file count; all pinned → PASS" {
-  jq -n '{projects:{"/x":{mcpServers:{p:{command:"uvx", args:["--from","pkg==2.0","pkg"]}}}}}' > "$HOME/.claude.json"
+  jq -n --arg d "$HOME" '{projects:{($d):{mcpServers:{p:{command:"uvx", args:["--from","pkg==2.0","pkg"]}}}}}' > "$HOME/.claude.json"
   chk BL-AI-05; [ "$(field status)" = PASS ]
+}
+@test "BL-AI-05 a project folder that is gone doesn't count: Claude Code never starts its servers" {
+  jq -n --arg d "$HOME/code/gone" '{projects:{($d):{mcpServers:{playwright:{command:"npx", args:["-y","pw"]}}}}}' > "$HOME/.claude.json"
+  chk BL-AI-05; [ "$(field status)" = NA ]
+}
+@test "BL-AI-05 the note says where each unpinned server is: a project's folder as ~/…, control characters stripped" {
+  mkdir -p "$HOME/code/course" "$HOME/code/a"$'\e'"[2Jb"
+  jq -n --arg c "$HOME/code/course" --arg e "$HOME/code/a"$'\e'"[2Jb" '{mcpServers:{u:{command:"npx", args:["y"]}},
+    projects:{($c):{mcpServers:{playwright:{command:"npx", args:["-y","pw"]}}}, ($e):{mcpServers:{x:{command:"uvx", args:["t"]}}}}}' > "$HOME/.claude.json"
+  chk BL-AI-05; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == "0 of 3"* ]]
+  [ "$(field note)" = "Not pinned: u, playwright (in ~/code/course), x (in ~/code/a[2Jb)" ]
+}
+@test "BL-AI-05 a private project folder is never looked at or named: its servers count under their bare name" {
+  printf '%s\n' "$HOME/secret" > "$FORTKEEP_PRIVATE_PATHS"
+  jq -n --arg d "$HOME/secret/proj" '{projects:{($d):{mcpServers:{s:{command:"npx", args:["-y","pw"]}}}}}' > "$HOME/.claude.json"
+  chk BL-AI-05; [ "$(field status)" = FAIL ]; [ "$(field note)" = "Not pinned: s" ]; [[ "$output" != *secret* ]]
 }
 @test "BL-AI-05 an unreadable state file next to a pinned server → ERROR naming it" {
   jq -n '{mcpServers:{p:{command:"npx", args:["pkg@1.0.0"]}}}' > "$HOME/.claude.json"
