@@ -17,7 +17,8 @@ r=""; only=""; weekly=""
 if [ -z "${FORTKEEP_WEEKLY_RUN:-}" ] && { [ -e "$STORE" ] || [ -L "$STORE" ]; }; then
   safe || { fortkeep_result "$ID" ERROR "The stored result of the weekly repo sweep isn't a plain file in a plain folder" "$(fortkeep_tilde "$STORE") or its folder is a symlink or not a file: look at it, then delete it so the next review sweeps again"; exit 0; }
   r="$(jq -ce 'select((.status | IN("PASS", "FAIL", "NA", "ERROR")) and (.evidence | type == "string")
-    and (.note | type == "string") and (.time | type == "number" and . == floor))' "$STORE" 2>/dev/null)" \
+    and (.note | type == "string") and (.time | type == "number" and . == floor)
+    and ((.findings // []) | type == "array" and all(.[]; type == "object" and (.id | type) == "string" and (.name | type) == "string")))' "$STORE" 2>/dev/null)" \
     || { fortkeep_result "$ID" ERROR "Could not read the stored result of the weekly repo sweep" "$(fortkeep_tilde "$STORE") is not a sweep result; the weekly security check (BL-AU-02) writes it again"; exit 0; }
   [ -n "$scanner" ] && [ "$(jq -r '.scanner // ""' <<<"$r")" = "$scanner" ] || r=""
   # A sweep that couldn't finish has no answer to reuse: sweep again, as a run with nothing stored does.
@@ -28,17 +29,19 @@ if [ -n "$r" ]; then
   # A day of clock skew is allowed; a result dated later than that would never go stale.
   [ "$age" -ge -86400 ] || { fortkeep_result "$ID" ERROR "The stored result of the weekly repo sweep is dated in the future" "$(fortkeep_tilde "$STORE") is not a result this Mac's clock could have made; the weekly security check (BL-AU-02) writes it again"; exit 0; }
   days=$(( age > 0 ? age / 86400 : 0 ))
-  [ "$days" -le 8 ] || { fortkeep_result "$ID" FAIL "The weekly sweep hasn't run: the last one is $days days old" "Check that the weekly security check runs (BL-AU-02)"; exit 0; }
+  # It lists no finding, so no accept covers it: an accept can't stand in for a sweep that stopped running.
+  [ "$days" -le 8 ] || { fortkeep_result "$ID" FAIL "The weekly sweep hasn't run: the last one is $days days old" "Check that the weekly security check runs (BL-AU-02)" "[]"; exit 0; }
   # The weekly job runs in the background, where macOS keeps it out of Desktop and Downloads. A sweep that found
   # nothing in the rest is completed here: this run sweeps only the code folders that one left out.
   only="$(jq -r 'select(.status != "FAIL") | .left // ""' <<<"$r")"; weekly="$r"
   if [ -z "$only" ]; then
-    fortkeep_result "$ID" "$(jq -r '.status' <<<"$r")" "$(jq -r '.evidence' <<<"$r") (weekly sweep, $days day(s) ago)" "$(jq -r '.note + (.left_note // "")' <<<"$r")"
+    fortkeep_result "$ID" "$(jq -r '.status' <<<"$r")" "$(jq -r '.evidence' <<<"$r") (weekly sweep, $days day(s) ago)" "$(jq -r '.note + (.left_note // "")' <<<"$r")" \
+      "$(jq -c '.findings // empty' <<<"$r")"
     exit 0
   fi
 fi
-finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it for the runs until the next weekly one
-  local out note="${3:-}"
+finish() {  # STATUS EVIDENCE [NOTE [FINDINGS]] — report the sweep's result and keep it for the runs until the next weekly one
+  local out note="${3:-}" fp="${4:-}"
   # Completing a weekly sweep: nothing in the folders it left out means its result stands, now for those folders too
   # (stored so, with its own date: later runs this week don't sweep them again). When the weekly run found no repo at
   # all, this run's answer is the one there is. A failure to sweep them is reported and the weekly result stays stored.
@@ -58,11 +61,11 @@ finish() {  # STATUS EVIDENCE [NOTE] — report the sweep's result and keep it f
       ERROR) fortkeep_result "$ID" ERROR "$2" "$note"; exit 0 ;;
     esac
   fi
-  out="$(fortkeep_result "$ID" "$1" "$2" "$note")" || exit 1
-  if ! { safe && (umask 077; mkdir -p "${STORE%/*}") && jq -c --argjson t "$(date +%s)" --arg s "$scanner" --arg l "$roots" --arg ln "$left" '{status, evidence, note, time: $t, scanner: $s} + (if $ln != "" then {left: $l, left_note: $ln} else {} end)' <<<"$out" > "$STORE.tmp" \
+  out="$(fortkeep_result "$ID" "$1" "$2" "$note" "$fp")" || exit 1
+  if ! { safe && (umask 077; mkdir -p "${STORE%/*}") && jq -c --argjson t "$(date +%s)" --arg s "$scanner" --arg l "$roots" --arg ln "$left" '{status, evidence, note, time: $t, scanner: $s} + (if has("findings") then {findings} else {} end) + (if $ln != "" then {left: $l, left_note: $ln} else {} end)' <<<"$out" > "$STORE.tmp" \
     && mv -f "$STORE.tmp" "$STORE"; } 2>/dev/null; then
     rm -f "$STORE.tmp" 2>/dev/null
-    out="$(fortkeep_result "$ID" "$1" "$2" "${note:+$note }Could not store this result in $(fortkeep_tilde "$STORE"), so the next review sweeps again.")"
+    out="$(fortkeep_result "$ID" "$1" "$2" "${note:+$note }Could not store this result in $(fortkeep_tilde "$STORE"), so the next review sweeps again." "$fp")"
   fi
   [ -z "$left" ] || out="$(jq -c --arg l "$left" '.note = ((.note + $l) | ltrimstr(" "))' <<<"$out")"
   printf '%s\n' "$out"
@@ -236,8 +239,18 @@ if [ "$nh" -gt 0 ]; then
   nr="$(fortkeep_count "$(findings HIGH | cut -f1 | sort -u)")"  # worktrees of one repo are one repo
   where="repo(s)"; printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/extensions$' && where="repo(s) or extension folder(s)"
   printf '%s\n' "$out" | awk -F'\t' '$1 == "HIGH" {print $2}' | grep -q '/lib/cli\.js$' && where="$where or npm install(s)"
+  # Each finding as an id and the name accept.sh shows the person: the id a fingerprint of the repo's shared git folder
+  # (so every worktree of it gives the same one), file:line and what was found, from the scanner's words alone (no file
+  # in a swept repo is read for it). Perl's Unicode settings are dropped: they would end the hashing at a wide character.
+  # A list that doesn't hold every finding is left empty, which no accept covers, never partial.
+  fps="$(findings HIGH | /usr/bin/env -u PERL_UNICODE -u PERL5OPT -u PERL5LIB /usr/bin/perl -MDigest::SHA=sha256_hex -ne '
+      chomp; my @f = split /\t/, $_, -1; my $n = "$f[2]:$f[3] ($f[4])";
+      $n =~ s/^\Q$ENV{HOME}\E(?=[\/:])/~/; $n =~ s/[\x00-\x1f\x7f]//g;
+      print sha256_hex("$f[0]\t$f[3]\t$f[4]"), "\t$n\n"' \
+    | jq -Rsc 'split("\n") | map(select(. != "") | split("\t") | {id: .[0], name: .[1]})')"
+  [ "$(jq length <<<"${fps:-[]}" 2>/dev/null)" = "$nh" ] || fps="[]"
   finish FAIL "$nh repo-poisoning indicator(s) in $nr $where" \
-    "$(show HIGH). Don't install, build, run or open these in an agent or editor; type /if-red.$partly$unread$blk$part$lower$skipped"
+    "$(show HIGH). Don't install, build, run or open these in an agent or editor; type /if-red.$partly$unread$blk$part$lower$skipped" "$fps"
 elif [ -n "$partly" ] || [ "$nu" -gt 0 ] || [ "$ne" -gt 0 ] || [ -n "$blocked" ]; then
   note="${partly# }$unread$blk$part$lower$skipped"
   finish ERROR "Swept $swept of $total $what, none flagged so far" "${note# }"

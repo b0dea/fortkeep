@@ -695,6 +695,41 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   FORTKEEP_USER_PATH="$BATS_TEST_TMPDIR/user-bin:/usr/bin:/bin" sweep
   [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"/pkg/npm/lib/cli.js:lib/cli.js (npm's cli.js is 5000 bytes"* ]]
 }
+rc_tree() {  # a fortkeep copy whose one control is GD-RC-01, so accept answers are recorded beside it, as in a real copy
+  T="$BATS_TEST_TMPDIR/tree"; mkdir -p "$T/fixes/files"
+  cp -R "$REPO/checks" "$T/"; cp "$REPO/fixes/files/git-scan-new-files" "$T/fixes/files/"
+  export FORTKEEP_REPO="$T" FORTKEEP_CONTROLS="$T/controls.json"
+  jq '[.[] | select(.id == "GD-RC-01")]' "$REPO/controls/controls.json" > "$FORTKEEP_CONTROLS"
+}
+review() { "$T/checks/run.sh" "$@" >/dev/null 2>&1 && output="$(jq -c '.results[0]' "$FORTKEEP_REPORTS/latest/results.json")"; }  # [--weekly] — GD-RC-01's result
+accept_rc() { mkdir -p "$T/reports/.approvals"; printf '%s\n' "$1" > "$T/reports/.approvals/GD-RC-01.accept"; "$T/checks/accept.sh" GD-RC-01 "$1"; }  # REASON
+@test "GD-RC-01 accepted holds for the findings shown then, from the stored sweep too, and in a new worktree of that repo" {
+  rc_tree; repo "$HOME/dev/app"; gap "$HOME/dev/app"
+  review --weekly; [ "$(field status)" = FAIL ]
+  out="$(accept_rc "our own scanner rules")"   # it names every finding it records
+  [[ "$out" == *"for these 1 finding(s) only"* ]]; [[ "$out" == *"/dev/app:postcss.config.js:1 (code hidden after a long run of spaces"* ]]
+  review; [ "$(field status)" = ACCEPTED ]; [ "$(field note)" = "our own scanner rules" ]
+  git -C "$HOME/dev/app" worktree add -q -b wt "$HOME/dev/app-wt"
+  review --weekly; [ "$(field status)" = ACCEPTED ]
+}
+@test "GD-RC-01 a finding new since the accept fails again, saying how many are new, from the stored sweep too; so does a sweep that stopped running" {
+  rc_tree; repo "$HOME/dev/app"; gap "$HOME/dev/app"
+  review --weekly; accept_rc "harmless"
+  printf 'x;%60sy()\n' '' > "$HOME/dev/app/tailwind.config.js"; commit "$HOME/dev/app"
+  review --weekly; [ "$(field status)" = FAIL ]
+  [[ "$(field note)" == "1 finding(s) here are new since you accepted this control on $(date -u +%F): "*"/if-red"* ]]
+  review; [ "$(field status)" = FAIL ]
+  accept_rc "both harmless"; review; [ "$(field status)" = ACCEPTED ]
+  jq '.time -= 9 * 86400' "$HOME/.config/fortkeep/repo-sweep.json" > "$BATS_TEST_TMPDIR/s"; mv "$BATS_TEST_TMPDIR/s" "$HOME/.config/fortkeep/repo-sweep.json"
+  review; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == "The weekly sweep hasn't run"* ]]
+  run accept_rc "laptop was off"; [ "$status" -eq 2 ]; [[ "$output" == *"nothing accepted"* ]]
+}
+@test "GD-RC-01 an accept recorded before accepts listed findings no longer holds, and says to accept again" {
+  rc_tree; repo "$HOME/dev/app"; gap "$HOME/dev/app"
+  echo '{"GD-RC-01":{"reason":"r","date":"2026-01-01"}}' > "$FORTKEEP_ACCEPTED"
+  review --weekly; [ "$(field status)" = FAIL ]
+  [[ "$(field note)" == "You accepted this control on 2026-01-01 as a whole; "*"accept again"*"/if-red"* ]]
+}
 @test "GD-GT-01 never looks for a signing key inside a private folder, and says one was excluded" {
   printf 'export PATH="%s:/usr/bin:/bin:/usr/sbin:/sbin"\n' "$BATS_TEST_TMPDIR/bin" > "$HOME/.zlogin"
   mkdir -p "$HOME/keys"; echo "$HOME/keys" > "$FORTKEEP_PRIVATE_PATHS"

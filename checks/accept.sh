@@ -25,6 +25,21 @@ case "${1:-}" in
     known "$1" || { echo "unknown control: $1" >&2; exit 2; }
     # /bin/ps is fixed here on purpose: no environment variable may switch the person check off.
     fortkeep_is_person /bin/ps || fortkeep_take_approval "$APPROVALS" "$1" accept "$2" || exit 4
-    jq --arg id "$1" --arg r "$2" --arg d "$(date -u +%F)" '.[$id] = {reason: $r, date: $d}' "$ACCEPTED" > "$tmp" && mv "$tmp" "$ACCEPTED"
-    echo "accepted $1" ;;
+    # A control whose latest result lists its findings (GD-RC-01) is accepted for those alone (checks/run.sh), and every
+    # one recorded is named here: a result shows only three, and the weekly job may have swept since the person looked.
+    found="$(jq -c --arg id "$1" 'first(.results[]? | select(.id == $id) | .findings | select(type == "array"))' \
+      "$FORTKEEP_REPORTS/latest/results.json" 2>/dev/null)"
+    [ "$found" != "[]" ] || { echo "$1 lists no finding an accept could cover (the sweep has not run, or its findings could not be told apart): nothing accepted" >&2; exit 2; }
+    ids=""
+    if [ -n "$found" ]; then
+      ids="$(jq -c 'map(.id? // .) | select(all(.[]; type == "string"))' <<<"$found" 2>/dev/null)"
+      [ -n "$ids" ] || { echo "the latest result of $1 lists findings that could not be read: nothing accepted" >&2; exit 2; }
+    fi
+    jq --arg id "$1" --arg r "$2" --arg d "$(date -u +%F)" --argjson f "${ids:-null}" \
+      '.[$id] = ({reason: $r, date: $d} + (if $f == null then {} else {findings: $f} end))' "$ACCEPTED" > "$tmp" && mv "$tmp" "$ACCEPTED"
+    echo "accepted $1"
+    if [ -n "$ids" ]; then
+      echo "for these $(jq length <<<"$ids") finding(s) only; a new one fails again:"
+      jq -r '.[] | "  " + ((.name? // .) | tostring)' <<<"$found" | LC_ALL=C tr -d '\000-\010\013-\037\177'
+    fi ;;
 esac

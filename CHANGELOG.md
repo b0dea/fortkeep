@@ -12,6 +12,10 @@ Fixes for results people reported as wrong.
   The same marker anywhere else is urgent, as before.
 - **The repo sweep counts a repo's worktrees as one repo,** and a finding repeated in each of them as one finding.
   When there are more findings than the three it shows, it says how many and how to list them.
+- **Accepting the repo sweep covers only the findings it showed you.** `fortkeep accept GD-RC-01 "reason"` used to
+  accept the control for good, so a real finding that came later also showed as accepted. Now a new finding fails
+  again, urgent, and says it is new. If you accepted this control before, it fails once more: look at what it shows
+  and accept again.
 - **The browser password check passes when your password manager's extension turns saving off.** With 1Password set
   as the default password manager, Edge, Brave and Chrome keep that setting under the extension, where the check
   didn't look.

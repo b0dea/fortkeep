@@ -53,12 +53,13 @@ fortkeep_clean_start() {  # SCRIPT ARGS... — starts SCRIPT again (exec) unless
     FORTKEEP_CLEAN_STARTED=1 /bin/bash -p "$@"
 }
 
-fortkeep_result() {  # ID STATUS EVIDENCE [NOTE] — an ERROR never goes out without evidence
+fortkeep_result() {  # ID STATUS EVIDENCE [NOTE [FINDINGS]] — an ERROR never goes out without evidence. FINDINGS: a JSON
+  # array with one fingerprint per finding, kept as the result's findings; checks/run.sh holds an accept to those it lists.
   local ev="$3" note="${4:-}"
   case "$2" in PASS|FAIL|NA|ERROR) ;; *) echo "fortkeep_result: bad status '$2'" >&2; return 2 ;; esac
   if [ "$2" = ERROR ] && [ -z "$ev" ]; then ev="${note:-the check could not decide}"; note=""; fi
-  jq -cn --arg id "$1" --arg status "$2" --arg evidence "$ev" --arg note "$note" \
-    '{id:$id, status:$status, evidence:$evidence, note:$note}'
+  jq -cn --arg id "$1" --arg status "$2" --arg evidence "$ev" --arg note "$note" --argjson f "${5:-null}" \
+    '{id:$id, status:$status, evidence:$evidence, note:$note} + (if $f == null then {} else {findings: $f} end)'
 }
 
 fortkeep_kept_out_of() {  # DIR — true when DIR is your own folder, its mode lets you list it, and listing it still fails:
