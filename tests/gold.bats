@@ -496,6 +496,24 @@ sweep() { FORTKEEP_WEEKLY_RUN=1 chk GD-RC-01; }  # the weekly run: always sweeps
   p1='Cot%3'; p2='t=shtP'; printf 'var s = "%s%s";\n' "$p1" "$p2" > "$HOME/code/a/m.js"; commit "$HOME/code/a"
   sweep; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"m.js:1 (payload markers: v2-string"* ]]
 }
+@test "GD-RC-01 counts a finding in several worktrees of one repo once, in one repo, and says so; findings that differ stay apart" {
+  repo "$HOME/dev/infra"; gap "$HOME/dev/infra"
+  git -C "$HOME/dev/infra" worktree add -q -b a "$HOME/dev/a-wt"; git -C "$HOME/dev/infra" worktree add -q -b b "$HOME/dev/b-wt"
+  sweep; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "1 repo-poisoning indicator(s) in 1 repo(s)" ]
+  [[ "$(field note)" == *"/dev/infra:postcss.config.js:1 (code hidden after a long run of spaces (line length 94)), in 3 worktrees of one repo. "* ]]
+  printf 'x;%60sy()\n' '' > "$HOME/dev/b-wt/tailwind.config.js"; commit "$HOME/dev/b-wt"
+  repo "$HOME/dev/other"; gap "$HOME/dev/other"
+  sweep; [ "$(field evidence)" = "3 repo-poisoning indicator(s) in 2 repo(s)" ]
+  [[ "$(field note)" == *"/dev/b-wt:tailwind.config.js:1 (code hidden after a long run of spaces (line length 65));"* ]]
+  [[ "$(field note)" == *"/home/dev/other:postcss.config.js:1 (code hidden after a long run of spaces (line length 94))."* ]]
+}
+@test "GD-RC-01 says how many findings it didn't show, and that fortkeep scan lists every one" {
+  repo "$HOME/dev/app"; printf 'x;%60sy()\n' '' '' '' > "$HOME/dev/app/postcss.config.js"; commit "$HOME/dev/app"
+  sweep; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *":3 (code hidden"*"(line length 65)). Don't install"* ]]
+  printf 'x;%60sy()\n' '' '' '' '' '' > "$HOME/dev/app/postcss.config.js"; commit "$HOME/dev/app"
+  sweep; [ "$(field evidence)" = "5 repo-poisoning indicator(s) in 1 repo(s)" ]
+  [[ "$(field note)" == *":3 (code hidden"*"(line length 65)) and 2 more: fortkeep scan FOLDER lists every one. Don't install"* ]]
+}
 @test "GD-RC-01 reads ignored tasks, hooks and agent configs, which git never lists: a known loader marker fails, your own settings only warn, build output is left out" {
   repo "$HOME/code/a"; printf '.vscode/\n.claude/\ndist/\n' > "$HOME/code/a/.gitignore"; commit "$HOME/code/a"
   mkdir -p "$HOME/code/a/dist"; p1='Cot%3'; p2='t=shtP'; printf 'var s = "%s%s";\n' "$p1" "$p2" > "$HOME/code/a/dist/bundle.js"
