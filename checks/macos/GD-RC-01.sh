@@ -177,18 +177,19 @@ done_line="$(printf '%s\n' "$out" | grep '^DONE	' | tail -n 1)"
 { [ "$rc" -eq 0 ] && [ -n "$done_line" ]; } || finish ERROR "The repo scanner failed (exit $rc)" "fixes/files/git-scan-new-files --sweep gave no summary$skipped"
 printf '%s\n' "$out" | grep -q '^PRIVATE	' && skipped=" (a private folder was excluded)"
 swept="$(printf '%s' "$done_line" | cut -f2)"; total="$(printf '%s' "$done_line" | cut -f3)"
-common_of() {  # REPO — the git folder its worktrees share, from its .git file and the commondir there, as git finds it
-  # Read, never asked of git, which must not run in a swept repo. A repo that claims another's git folder only merges
-  # its counts with that one's: a finding that differs still shows.
-  local d="$1/.git" c
-  [ -e "$d" ] || return 1
-  if [ -f "$d" ] && [ ! -L "$d" ]; then
-    d="$(head -c 4096 "$d" | sed -n '1s/^gitdir: //p;q')"; case "$d" in /*) ;; *) d="$1/$d" ;; esac
-    if [ -f "$d/commondir" ]; then
-      c="$(head -c 4096 "$d/commondir" | sed -n '1p;q')"; case "$c" in /*) d="$c" ;; *) d="$d/$c" ;; esac
-    fi
+common_of() {  # REPO — the git folder its worktrees share, worked out from the words of its .git file alone
+  # Nothing that file names is opened, entered or looked at: a hostile repo can name a network mount or a private
+  # folder there. A worktree's .git file says `gitdir: MAIN/.git/worktrees/NAME`; any other repo is its own. A repo
+  # that claims another's git folder only merges its counts with that one's: a finding that differs still shows.
+  local d="$1/.git" g
+  if [ ! -L "$d" ] && [ -f "$d" ]; then
+    g="$(head -c 4096 "$d" | sed -n '1s/^gitdir: //p;q')"
+    case "$g" in
+      */../*|*/./*|*//*) ;;
+      /*/.git/worktrees/*) g="${g%/worktrees/*}"; case "$g" in */.git) printf '%s\n' "$g"; return 0 ;; esac ;;
+    esac
   fi
-  (cd "$d" 2>/dev/null && pwd -P)
+  printf '%s\n' "$d"
 }
 map=""  # REPO<TAB>its shared git folder, per repo with a finding
 while IFS= read -r t; do

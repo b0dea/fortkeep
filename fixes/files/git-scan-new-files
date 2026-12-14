@@ -380,6 +380,11 @@ RULE_KEY = r'[ \t]*(?:-[ \t]+)?(?:pattern(?:-regex|-not|-inside|-not-inside|-not
 RULE_LINE = re.compile(RULE_KEY + r'[ \t]')
 RULE_BLOCK = re.compile(RULE_KEY + r'[ \t]*[|>][+-]?[ \t]*$')  # `pattern: |`, the pattern on the lines under it
 RULE_FILE = (re.compile(r'(?m)^[ \t]*rules:[ \t]*$'), re.compile(r'(?m)^[ \t]*-[ \t]+id:[ \t]*\S'))
+# What a pattern may hold beside the marker: Semgrep's $NAME and ... stand-ins, quotes, and pattern punctuation. No
+# word, and no ; | & ` < or >: such a line carries no code of its own, wherever the file is run from (a CI script
+# block, a git hook runner's config), so only its marker is left to judge.
+RULE_STAND_IN = re.compile(r'\$[A-Z_][A-Z0-9_]*|\.\.\.')
+RULE_REST = re.compile(r'''[^\s'"=^$.*+?()\[\]{}\\]''')
 
 def rule_block(lines, i):
     """True when line I (from 1) is text under a rule-pattern key that opens a block: the nearest line above it that
@@ -391,12 +396,18 @@ def rule_block(lines, i):
             return bool(RULE_BLOCK.match(prev))
     return False
 
-def scanner_rule(lines, i, ext, text):
-    """True when line I (from 1) is a short rule-pattern entry, or text of one's block, without a padded gap, in a YAML
-    rule file: a WARN to look at, as a payload a loader hides there would still be named."""
+def scanner_rule(lines, i, ext, text, ids):
+    """True when line I (from 1), with the markers IDS, is a rule-pattern entry or text of one's block in a YAML rule
+    file, and holds nothing but its markers: a WARN to look at, as a payload a loader hides there would still be named."""
     line = lines[i - 1]
-    return (ext in ('.yml', '.yaml') and len(line) < 300 and not GAP.search(line)
-            and (bool(RULE_LINE.match(line)) or rule_block(lines, i)) and all(r.search(text) for r in RULE_FILE))
+    m = RULE_LINE.match(line)
+    if ext not in ('.yml', '.yaml') or not (m or rule_block(lines, i)) or not all(r.search(text) for r in RULE_FILE):
+        return False
+    rest = line[m.end():] if m else line
+    for n, r, _ in HI:
+        if n in ids:
+            rest = r.sub(' ', rest)
+    return not RULE_REST.search(RULE_STAND_IN.sub(' ', rest))
 
 def suspicious(text):
     """2 when a part of a large file holds a payload marker, weighed as a file is (so a bundle's _$_ names don't count);
@@ -897,7 +908,7 @@ def scan(top, files, t0, budget, findings, sweep=False, allowed=lambda real: Tru
             drop = drops and not ids and dead_drop(line, wallet)
             if ids and marker_list(line, ids, HI):
                 add('WARN', '%s:%d' % (rel, i), LIST_WARN % len(line))
-            elif ids and scanner_rule(lines, i, ext, text):
+            elif ids and scanner_rule(lines, i, ext, text, ids):
                 add('WARN', '%s:%d' % (rel, i), RULE_WARN % len(line))
             elif ids or drop == 'HIGH':
                 add('HIGH', '%s:%d' % (rel, i), 'payload markers: %s (line length %d)' % (','.join(ids[:3] or ['dead-drop']), len(line)))
