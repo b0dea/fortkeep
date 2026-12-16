@@ -95,9 +95,9 @@ fortkeep_control_files() {
       if fortkeep_private_physical "$p"; then lists="$lists!skipped"$'\n'; else
         [ -f "$p/installed_plugins.json" ] && lists="${lists}plugins"$'\t'"$p/installed_plugins.json"$'\n'
         [ -f "$p/known_marketplaces.json" ] && lists="${lists}sources"$'\t'"$p/known_marketplaces.json"$'\n'
+        roots="$roots$(fortkeep_plugin_roots "$d")"$'\n'
       fi
     fi
-    roots="$roots$(fortkeep_plugin_roots "$d")"$'\n'
   done <<EOF
 $scan
 EOF
@@ -113,7 +113,7 @@ EOF
     done | awk '{ print "file\t" $0 }'
     printf '%s' "$roots" | while IFS= read -r r; do
       [ -n "$r" ] || continue
-      if fortkeep_is_private "$r"; then printf '!skipped\n'; continue; fi  # a private plugin folder is never opened
+      if fortkeep_is_private "$r" || fortkeep_private_physical "$(fortkeep_realpath "$r")"; then printf '!skipped\n'; continue; fi  # a private plugin folder is never opened
       [ -f "$r/hooks/hooks.json" ] || continue
       printf 'file\t%s\n' "$r/hooks/hooks.json"
       FORTKEEP_PLUGIN_ROOT="$r" fortkeep_hook_scripts "$r/hooks/hooks.json" | awk '{ print "file\t" $0 }'
@@ -138,17 +138,17 @@ EOF
 # read. Of installed_plugins.json (plugins): each plugin, for whom it is installed and where it loads from. Of
 # known_marketplaces.json (sources): where each marketplace comes from and where its copy is. A plugin in its usual
 # place, this plugins folder's cache/MARKETPLACE/NAME/VERSION, reads the same for every version: Claude Code updates
-# plugins by itself, and an alert at each update would hide the one that matters. Any other place counts as written.
+# plugins by itself, and an alert at each update would hide the one that matters. Any other place counts as written,
+# even one that leads here now: a link can lead elsewhere later, and Claude Code doesn't resolve a path as the shell does.
 fortkeep_plugin_list() {
   local d p own='[]'
   d="$(fortkeep_realpath "${2%/*}")"; [ -n "$d" ] || return 1
-  # This folder under each spelling the list uses: accounts that share it by a link each write their own.
+  # This folder as each Claude config folder that has it spells it: accounts that share it by a link each write their own.
   while IFS= read -r p; do
-    [ -n "$p" ] && ! fortkeep_is_private "$p" && [ "$(fortkeep_realpath "$p")" = "$d" ] || continue
-    own="$(jq -c --arg p "$p" '. + [$p]' <<<"$own")"
+    [ -d "$p/plugins" ] && [ "$(fortkeep_realpath "$p/plugins")" = "$d" ] || continue
+    own="$(jq -c --arg p "$p/plugins" '. + [$p]' <<<"$own")"
   done <<EOF
-$(jq -r '[.. | objects | .installPath?, .installLocation? | strings
-  | capture("^(?<d>/.+)/(cache/[^/]+/[^/]+|marketplaces)/[^/]+$") | .d] | unique | .[]' "$2" 2>/dev/null)
+$(printf '%s\n' "$HOME/.claude" "$HOME"/.claude-*; fortkeep_claude_dirs)
 EOF
   jq -ceS --arg kind "$1" --argjson own "$own" '
     def usual($at; $tail): . as $p | type == "string" and any($own[]; (. + $at) as $o | ($p | startswith($o)) and ($p[($o | length):] | test($tail)));
@@ -156,10 +156,10 @@ EOF
       .plugins // {} | to_entries | map((.key | split("@")) as $k | .key as $id | (.value | if type == "array" then .[] else . end)
         | if type != "object" then {id: $id, entry: .} else
             {id: $id, scope: (.scope // "user"), project: .projectPath, from: (.installPath
-              | if usual("/cache/" + $k[-1] + "/" + ($k[:-1] | join("@")) + "/"; "^(?!\\.\\.?$)[^/]+$") then "usual" else . end)} end) | unique
+              | if usual("/cache/" + $k[-1] + "/" + ($k[:-1] | join("@")) + "/"; "^(?!\\.\\.?$)[^/]+$") then "usual" else {path: .} end)} end) | unique
     else
       with_entries(.key as $id | .value |= if type != "object" then . else
-        {source, from: (.installLocation | if usual("/marketplaces/" + $id; "^$") then "usual" else . end)} end)
+        {source, from: (.installLocation | if usual("/marketplaces/" + $id; "^$") then "usual" else {path: .} end)} end)
     end' "$2" 2>/dev/null
 }
 
@@ -220,8 +220,7 @@ EOF
   } | fortkeep_control_names
 }
 
-# The first line of a baseline of control files whose plugin lists were read by what counts in them. One without it
-# was taken before that, when installed_plugins.json counted whole and where plugins come from didn't count.
+# The first line of a baseline of control files taken since where plugins come from counts.
 fortkeep_control_mark() { echo '#plugins'; }
 
 fortkeep_control_label() {  # PATH KIND — how a control file is named to the person
@@ -235,10 +234,10 @@ fortkeep_control_label() {  # PATH KIND — how a control file is named to the p
 }
 
 fortkeep_plugin_private() {  # PATH — true for a plugin file named without its version when a version of that plugin is private
-  local q
-  case "$1" in */plugins/cache/*/*/'*'/*) ;; *) return 1 ;; esac
-  while IFS= read -r q; do case "$q" in "${1%%/\**}"/*) return 0 ;; esac; done <<EOF
-$(fortkeep_private_list)
+  local q f
+  case "$1" in */plugins/cache/*/*/'*'/*) f="$(printf '%s' "${1%%/\**}" | fortkeep_fold)" ;; *) return 1 ;; esac
+  while IFS= read -r q; do case "$q" in "$f"/*) return 0 ;; esac; done <<EOF
+$(fortkeep_private_list | fortkeep_fold)
 EOF
   return 1
 }
@@ -246,13 +245,25 @@ EOF
 # fortkeep_control_diff BASELINE CURRENT — "changed|added|removed<TAB>PATH<TAB>KIND" for each difference between two hash lists.
 # This release's own copy of a file is no difference, whatever the baseline holds: fortkeep's updates replace it.
 fortkeep_control_diff() {
-  local p k h base
-  # A folder made private since the baseline is left out, not reported as removed. So is the whole-file line an older
-  # fortkeep kept for installed_plugins.json, and its plugin files are named as they are now. (Each pattern opens with
-  # its bracket: bash 3.2 can't read one that doesn't inside a command substitution.)
+  local p k h d base cur=$'\n'"$2"$'\n'
+  # A folder made private since the baseline is left out, not reported as removed. Plugin files in an older baseline are
+  # named as they are now. (Each pattern opens with its bracket: bash 3.2 can't read one that doesn't in here.)
   base="$(printf '%s\n' "$1" | while IFS=$'\t' read -r p k h; do
-    case "$k:$p" in (:*|file:*/plugins/installed_plugins.json) continue ;; esac
-    fortkeep_is_private "$p" || fortkeep_plugin_private "$p" || printf '%s\t%s\t%s\n' "$p" "$k" "$h"; done | fortkeep_control_names)"
+    if [ -z "$k" ] || fortkeep_is_private "$p"; then continue; fi
+    case "$k:$p" in (file:*/plugins/installed_plugins.json)
+      # An older fortkeep hashed this list whole. While the file is still that one, today's line for it stands; once it
+      # differs, what changed in it can't be told, so it counts as changed.
+      d="$(fortkeep_realpath "${p%/*}")"
+      if [ -n "$d" ] && fortkeep_private_physical "$d"; then continue; fi
+      k=plugins
+      if [ "$(shasum -a 256 < "$p" 2>/dev/null | cut -c1-64)" = "$h" ]; then
+        h="$(printf '%s' "$cur" | awk -F'\t' -v p="$d/${p##*/}" '$1 == p && $2 == "plugins" { print $3 }')"
+      else h=older; fi
+      p="${d:-${p%/*}}/${p##*/}" ;;
+    esac
+    printf '%s\t%s\t%s\n' "$p" "$k" "$h"; done 2>/dev/null | fortkeep_control_names | while IFS=$'\t' read -r p k h; do
+    case "$cur" in (*$'\n'"$p"$'\t'"$k"$'\t'*) ;; (*) if fortkeep_is_private "$p" || fortkeep_plugin_private "$p"; then continue; fi ;; esac
+    printf '%s\t%s\t%s\n' "$p" "$k" "$h"; done)"
   awk -F'\t' 'NR == FNR { sub(/^release:/, "", $3); if ($1 != "") b[$1 FS $2] = $3; next }
     $1 == "" { next }
     { k = $1 FS $2; seen[k] = 1; if ($3 ~ /^release:/) next; if (!(k in b)) print "added\t" k; else if (b[k] != $3) print "changed\t" k }

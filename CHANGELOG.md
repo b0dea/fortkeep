@@ -11,8 +11,8 @@ What changed in each release, for someone deciding whether to update. Each
 - **Where your plugins come from now counts too.** A plugin source pointed at someone else's repo is an urgent finding.
 - **Accounts that share one plugins folder have its lists counted once,** not once per account.
 - **fortkeep's own updates don't raise it either,** when they replace the scan hook fortkeep installed.
-- After updating, type `fortkeep baseline accept` once: your baseline doesn't hold your plugins in the new form yet.
-  Until then the check says so, and doesn't call it urgent.
+- After updating, type `fortkeep baseline accept` once, as your baseline doesn't hold where your plugins come from yet.
+  Until then the check says so, and calls it urgent only when something else changed too.
 
 ## 0.1.11
 
