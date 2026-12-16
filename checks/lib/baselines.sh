@@ -79,16 +79,24 @@ fortkeep_listeners() {
 
 # fortkeep_control_files — the files that enforce the agent controls, "KIND<TAB>PATH" each once, then a "!skipped" line
 # when a private folder was left out. KIND is claude for a personal Claude settings file, mcp for a Claude state
-# file (~/.claude.json) whose user-scope MCP servers count, else file.
+# file (~/.claude.json) whose user-scope MCP servers count, plugins and sources for Claude Code's lists of installed
+# plugins and of where plugins come from, else file. Accounts that share one plugins folder share its lists: each
+# counts once, under its physical path.
 fortkeep_control_files() {
-  local m d s r oc scan settings="" roots=""
+  local m d s r p oc scan settings="" roots="" lists=""
   m="$(fortkeep_managed_settings)"; oc="$(fortkeep_opencode_dir)"
   scan="$(fortkeep_claude_scan)"
   while IFS= read -r d; do
     case "$d" in ''|'!skipped') continue ;; esac
-    for s in "$d/settings.json" "$d/settings.local.json" "$d/plugins/installed_plugins.json"; do
+    for s in "$d/settings.json" "$d/settings.local.json"; do
       [ -f "$s" ] && settings="$settings$s"$'\n'
     done
+    if p="$(cd "$d/plugins" 2>/dev/null && pwd -P)"; then
+      if fortkeep_private_physical "$p"; then lists="$lists!skipped"$'\n'; else
+        [ -f "$p/installed_plugins.json" ] && lists="${lists}plugins"$'\t'"$p/installed_plugins.json"$'\n'
+        [ -f "$p/known_marketplaces.json" ] && lists="${lists}sources"$'\t'"$p/known_marketplaces.json"$'\n'
+      fi
+    fi
     roots="$roots$(fortkeep_plugin_roots "$d")"$'\n'
   done <<EOF
 $scan
@@ -96,12 +104,11 @@ EOF
   {
     case "$scan" in *'!skipped'*) printf '!skipped\n' ;; esac
     [ -f "$m" ] && printf 'file\t%s\n' "$m"
-    printf '%s' "$settings" | while IFS= read -r s; do
-      case "$s" in */installed_plugins.json) printf 'file\t%s\n' "$s" ;; *) printf 'claude\t%s\n' "$s" ;; esac
-    done
+    printf '%s' "$settings" | awk '{ print "claude\t" $0 }'
+    printf '%s' "$lists"
     fortkeep_claude_states | awk '{ print "mcp\t" $0 }'
     # Every hook script the managed and personal settings run, for any event, and each enabled plugin's.
-    { [ -f "$m" ] && printf '%s\n' "$m"; printf '%s' "$settings" | grep -v '/installed_plugins\.json$'; } | while IFS= read -r s; do
+    { [ -f "$m" ] && printf '%s\n' "$m"; printf '%s' "$settings"; } | while IFS= read -r s; do
       fortkeep_hook_scripts "$s"
     done | awk '{ print "file\t" $0 }'
     printf '%s' "$roots" | while IFS= read -r r; do
@@ -127,8 +134,53 @@ EOF
   return 0
 }
 
+# fortkeep_plugin_list KIND FILE — what counts of a Claude Code plugin list, as one line of JSON; fails when it can't be
+# read. Of installed_plugins.json (plugins): each plugin, for whom it is installed and where it loads from. Of
+# known_marketplaces.json (sources): where each marketplace comes from and where its copy is. A plugin in its usual
+# place, this plugins folder's cache/MARKETPLACE/NAME/VERSION, reads the same for every version: Claude Code updates
+# plugins by itself, and an alert at each update would hide the one that matters. Any other place counts as written.
+fortkeep_plugin_list() {
+  local d p own='[]'
+  d="$(fortkeep_realpath "${2%/*}")"; [ -n "$d" ] || return 1
+  # This folder under each spelling the list uses: accounts that share it by a link each write their own.
+  while IFS= read -r p; do
+    [ -n "$p" ] && ! fortkeep_is_private "$p" && [ "$(fortkeep_realpath "$p")" = "$d" ] || continue
+    own="$(jq -c --arg p "$p" '. + [$p]' <<<"$own")"
+  done <<EOF
+$(jq -r '[.. | objects | .installPath?, .installLocation? | strings
+  | capture("^(?<d>/.+)/(cache/[^/]+/[^/]+|marketplaces)/[^/]+$") | .d] | unique | .[]' "$2" 2>/dev/null)
+EOF
+  jq -ceS --arg kind "$1" --argjson own "$own" '
+    def usual($at; $tail): . as $p | type == "string" and any($own[]; (. + $at) as $o | ($p | startswith($o)) and ($p[($o | length):] | test($tail)));
+    if $kind == "plugins" then
+      .plugins // {} | to_entries | map((.key | split("@")) as $k | .key as $id | (.value | if type == "array" then .[] else . end)
+        | if type != "object" then {id: $id, entry: .} else
+            {id: $id, scope: (.scope // "user"), project: .projectPath, from: (.installPath
+              | if usual("/cache/" + $k[-1] + "/" + ($k[:-1] | join("@")) + "/"; "^(?!\\.\\.?$)[^/]+$") then "usual" else . end)} end) | unique
+    else
+      with_entries(.key as $id | .value |= if type != "object" then . else
+        {source, from: (.installLocation | if usual("/marketplaces/" + $id; "^$") then "usual" else . end)} end)
+    end' "$2" 2>/dev/null
+}
+
+# Stdin's "PATH<TAB>KIND<TAB>HASH" lines with a file of a cached Claude Code plugin named without its version, under its
+# plugins folder's physical path: an update moves each file to a new folder, and what counts is whether the code a
+# hook runs changed. Two versions in use at once are one line with both hashes.
+fortkeep_control_names() {
+  /usr/bin/perl -MCwd=abs_path -F'\t' -lane '
+    BEGIN { $home = abs_path($ENV{HOME}) // $ENV{HOME} }
+    if ($F[1] eq "file" && $F[0] =~ m{^(/.*/plugins)/cache/([^/]+/[^/]+)/[^/]+/(.+)$}) {
+      my ($p, $n, $f) = ($1, $2, $3); my $r = $real{$p} //= abs_path($p) // $p; $r =~ s{^\Q$home\E(?=/)}{$ENV{HOME}};
+      $F[0] = "$r/cache/$n/*/$f";
+    }
+    print join "\t", @F' | LC_ALL=C sort -u | awk -F'\t' '
+      $1 FS $2 == k { h = (h == "unreadable" || $3 == "unreadable") ? "unreadable" : h "," $3; next }
+      k != "" { print k FS h } { k = $1 FS $2; h = $3 } END { if (k != "") print k FS h }'
+}
+
 # fortkeep_control_hashes — reads fortkeep_control_files' lines; "PATH<TAB>KIND<TAB>SHA256" per control file, sorted, the hash
-# "unreadable" when the file can't be read. Of a personal Claude settings file only what steers the agent counts
+# "unreadable" when the file can't be read, and "release:" before it for a file that is this release's own copy (the scan
+# hook and the PATH file fortkeep installs and refreshes). Of a personal Claude settings file only what steers the agent counts
 # (hooks, permissions, disableAllHooks, enabled plugins, env, and the keys that run a command); of ~/.claude.json
 # only its user-scope mcpServers: the rest of each changes for unrelated reasons.
 fortkeep_control_hashes() {
@@ -144,9 +196,10 @@ EOF
         claude) q='{hooks, permissions, disableAllHooks, enabledPlugins, env} + with_entries(select(.key
           | IN("statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper")))' ;;
         mcp) q='.mcpServers' ;;
+        plugins|sources) q="" ;;
         *) continue ;;
       esac
-      { j="$(jq -cS "$q" "$f" 2>/dev/null)" && h="$(printf '%s\n' "$j" | shasum -a 256)"; } || h=unreadable
+      { if [ -n "$q" ]; then j="$(jq -cS "$q" "$f" 2>/dev/null)"; else j="$(fortkeep_plugin_list "$kind" "$f")"; fi && h="$(printf '%s\n' "$j" | shasum -a 256)"; } || h=unreadable
       printf '%s\t%s\t%s\n' "$f" "$kind" "${h%% *}"
     done
     # One shasum for every plain file, joined back by path: shasum leaves out a file it can't read, and marks
@@ -156,27 +209,53 @@ EOF
       | awk '!paths && $0 == "-" { paths = 1; next }
         !paths { e = substr($0, 1, 1) == "\\"; h = substr($0, 1 + e, 64); p = substr($0, 67 + e)
           if (e) gsub(/\\\\/, "\\", p); hash[p] = h; next }
-        { print $0 "\tfile\t" (($0 in hash) ? hash[$0] : "unreadable") }'
-  } | LC_ALL=C sort
+        { print $0 "\tfile\t" (($0 in hash) ? hash[$0] : "unreadable") }' \
+      | while IFS=$'\t' read -r f kind h; do
+        case "$f" in
+          "$HOME/.local/bin/git-scan-new-files"|"$HOME/.config/fortkeep/path-front.sh")
+            cmp -s "$f" "$FORTKEEP_REPO/fixes/files/${f##*/}" && h="release:$h" ;;
+        esac
+        printf '%s\t%s\t%s\n' "$f" "$kind" "$h"
+      done
+  } | fortkeep_control_names
 }
+
+# The first line of a baseline of control files whose plugin lists were read by what counts in them. One without it
+# was taken before that, when installed_plugins.json counted whole and where plugins come from didn't count.
+fortkeep_control_mark() { echo '#plugins'; }
 
 fortkeep_control_label() {  # PATH KIND — how a control file is named to the person
   case "$2" in
     claude) printf '%s (what steers the agent)\n' "$1" ;;
     mcp) printf '%s (its MCP servers)\n' "$1" ;;
+    plugins) printf '%s (which plugins, and where they load from)\n' "$1" ;;
+    sources) printf '%s (where plugins come from)\n' "$1" ;;
     *) printf '%s\n' "$1" ;;
   esac
 }
 
+fortkeep_plugin_private() {  # PATH — true for a plugin file named without its version when a version of that plugin is private
+  local q
+  case "$1" in */plugins/cache/*/*/'*'/*) ;; *) return 1 ;; esac
+  while IFS= read -r q; do case "$q" in "${1%%/\**}"/*) return 0 ;; esac; done <<EOF
+$(fortkeep_private_list)
+EOF
+  return 1
+}
+
 # fortkeep_control_diff BASELINE CURRENT — "changed|added|removed<TAB>PATH<TAB>KIND" for each difference between two hash lists.
+# This release's own copy of a file is no difference, whatever the baseline holds: fortkeep's updates replace it.
 fortkeep_control_diff() {
   local p k h base
-  # A folder made private since the baseline is left out, not reported as removed.
+  # A folder made private since the baseline is left out, not reported as removed. So is the whole-file line an older
+  # fortkeep kept for installed_plugins.json, and its plugin files are named as they are now. (Each pattern opens with
+  # its bracket: bash 3.2 can't read one that doesn't inside a command substitution.)
   base="$(printf '%s\n' "$1" | while IFS=$'\t' read -r p k h; do
-    [ -n "$p" ] && ! fortkeep_is_private "$p" && printf '%s\t%s\t%s\n' "$p" "$k" "$h"; done)"
-  awk -F'\t' 'NR == FNR { if ($1 != "") b[$1 FS $2] = $3; next }
+    case "$k:$p" in (:*|file:*/plugins/installed_plugins.json) continue ;; esac
+    fortkeep_is_private "$p" || fortkeep_plugin_private "$p" || printf '%s\t%s\t%s\n' "$p" "$k" "$h"; done | fortkeep_control_names)"
+  awk -F'\t' 'NR == FNR { sub(/^release:/, "", $3); if ($1 != "") b[$1 FS $2] = $3; next }
     $1 == "" { next }
-    { k = $1 FS $2; seen[k] = 1; if (!(k in b)) print "added\t" k; else if (b[k] != $3) print "changed\t" k }
+    { k = $1 FS $2; seen[k] = 1; if ($3 ~ /^release:/) next; if (!(k in b)) print "added\t" k; else if (b[k] != $3) print "changed\t" k }
     END { for (k in b) if (!(k in seen)) print "removed\t" k }' <(printf '%s\n' "$base") <(printf '%s\n' "$2") | LC_ALL=C sort -t$'\t' -k2
 }
 

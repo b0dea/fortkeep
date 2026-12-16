@@ -21,7 +21,7 @@ fortkeep_baseline_safe || { echo "$(fortkeep_tilde "$D") or a file in it isn't a
 { (umask 077 && mkdir -p "$D") && chmod 700 "$D"; } || { echo "could not make $D" >&2; exit 1; }
 # Work from private copies: what is shown is exactly what is accepted, even if a weekly run replaces the scan meanwhile.
 kt=""; lt=""; ct=""
-trap 'rm -f "$kt" "$lt" "$ct"' EXIT
+trap 'rm -f "$kt" "$lt" "$ct" "${ct:+$ct.new}"' EXIT
 lt="$(mktemp "$D/.listeners.XXXXXX")" || { echo "could not make a temporary file" >&2; exit 1; }
 ct="$(mktemp "$D/.control-files.XXXXXX")" || { echo "could not make a temporary file" >&2; exit 1; }
 # Names come from the Mac being checked: strip control characters so none can hide or rewrite a line.
@@ -62,4 +62,4 @@ printf 'Type accept to make all of this your baseline: '
 read -r answer
 [ "$answer" = accept ] || { echo "not accepted"; exit 1; }
 { [ -z "$kt" ] || mv "$kt" "$D/knockknock.json"; } && mv "$lt" "$D/listeners.txt" \
-  && mv "$ct" "$D/control-files.txt" && echo "baseline accepted"
+  && (umask 077; { fortkeep_control_mark; cat "$ct"; } > "$ct.new") && mv "$ct.new" "$D/control-files.txt" && echo "baseline accepted"
