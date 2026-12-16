@@ -14,8 +14,8 @@
 # Usage: bash install.sh [--tag vX.Y.Z --commit SHA] [--no-link]   Exit: 0 installed, 1 refused, 2 usage.
 
 # Filled in when a release is published: ci/release-pins.sh prints both.
-PIN_TAG="v0.1.11"
-PIN_COMMIT="9380ceac0d814c4901f89ef724171432fd79c040"
+PIN_TAG="v0.1.12"
+PIN_COMMIT="d8c59c90a178d428bb81f79c3f2bee1cb44612ad"
 
 # Where to clone from. Another place (a mirror, the tests) changes nothing about trust: the pinned commit decides.
 URL="${FORTKEEP_INSTALL_URL:-https://github.com/b0dea/fortkeep.git}"
