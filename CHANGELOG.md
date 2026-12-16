@@ -3,6 +3,17 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.12
+
+- **A plugin's update is no longer an urgent finding.** Claude Code updates its plugins by itself, and each update read
+  as a changed agent control file, "possible malware" in the weekly mail. Now a new version from the same source is no
+  change. A plugin you didn't have, one that loads from another place, or hook code that changed still is.
+- **Where your plugins come from now counts too.** A plugin source pointed at someone else's repo is an urgent finding.
+- **Accounts that share one plugins folder have its lists counted once,** not once per account.
+- **fortkeep's own updates don't raise it either,** when they replace the scan hook fortkeep installed.
+- After updating, type `fortkeep baseline accept` once, as your baseline doesn't hold where your plugins come from yet.
+  Until then the check says so, and calls it urgent only when something else changed too.
+
 ## 0.1.11
 
 Fixes for results people reported as wrong.

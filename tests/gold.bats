@@ -370,10 +370,86 @@ ctl_home() {  # agent control files: Claude settings with a guard hook, a Codex 
   term
   chk GD-AI-01; [ "$(field status)" = PASS ]; [[ "$(field evidence)" == "7 agent control file(s)"* ]]
   echo 'exit 1' >> "$P/hooks/check.sh"
-  chk GD-AI-01; [ "$(field status)" = FAIL ]; [ "$(field note)" = "changed ~/.claude/plugins/cache/m/guard/1.0/hooks/check.sh" ]
+  chk GD-AI-01; [ "$(field status)" = FAIL ]; [ "$(field note)" = "changed ~/.claude/plugins/cache/m/guard/*/hooks/check.sh" ]
   echo "$P" > "$FORTKEEP_PRIVATE_PATHS"; chmod 000 "$P/hooks/hooks.json"
   chk GD-AI-01; chmod 644 "$P/hooks/hooks.json"
   [ "$(field status)" = PASS ]; [ "$(field note)" = "(a private folder was excluded)" ]
+}
+plug() {  # VERSION [FOLDER] — the plugin tool@m installed at VERSION from marketplace m, written by the account at FOLDER
+  local d="${2:-$HOME/.claude}/plugins" p
+  p="$d/cache/m/tool/$1"; mkdir -p "$p/hooks"
+  jq -n --arg p "$p" --arg v "$1" '{version:2, plugins:{"tool@m":[{scope:"user", installPath:$p, version:$v, lastUpdated:$v}]}}' > "$d/installed_plugins.json"
+  jq -n --arg l "$d/marketplaces/m" --arg v "$1" '{m:{source:{source:"github", repo:"good/plugins"}, installLocation:$l, lastUpdated:$v}}' > "$d/known_marketplaces.json"
+}
+edit() { jq "$2" "$1" > "$HOME/s"; cat "$HOME/s" > "$1"; }  # FILE FILTER
+@test "GD-AI-01 a plugin's update from the same source is no change, counted once for accounts that share the folder; a new plugin, another place or another source is" {
+  ctl_home; fakeps; plug 1.0
+  mkdir -p "$HOME/.claude-work/projects"; ln -s "$HOME/.claude/plugins" "$HOME/.claude-work/plugins"
+  term
+  chk GD-AI-01; [ "$(field status)" = PASS ]; [[ "$(field evidence)" == "6 agent control file(s)"* ]]   # 4, the plugins and their sources
+  plug 2.0 "$HOME/.claude-work"
+  chk GD-AI-01; [ "$(field status)" = PASS ]
+  L="$HOME/.claude/plugins/installed_plugins.json"; M="$HOME/.claude/plugins/known_marketplaces.json"
+  mkdir "$HOME/elsewhere"; ln -s "$HOME/.claude/plugins" "$HOME/elsewhere/plugins"; ln -s "$HOME/elsewhere" "$HOME/up"
+  for f in '.plugins["new@m"] = [{scope:"user", installPath:"/x"}]' '.plugins["tool@m"][0].installPath = "/tmp/x/plugins/cache/m/tool/2.0"' \
+    '.plugins["tool@m"][0].installPath |= sub("/tool/2.0"; "/other/2.0")' '.plugins["tool@m"][0].installPath |= sub("/2.0$"; "/..")' \
+    '.plugins["tool@m"][0].installPath += "/../../../../../evil"' '.plugins["tool@m"][0].installPath = true' \
+    '.plugins["tool@m"][0].installPath = (env.HOME + "/elsewhere/plugins/cache/m/tool/2.0")' \
+    '.plugins["tool@m"][0].installPath = (env.HOME + "/up/../.claude/plugins/cache/m/tool/2.0")'; do   # both lead to the real folder now
+    plug 2.0; edit "$L" "$f"
+    chk GD-AI-01; [ "$(field status)" = FAIL ]; [ "$(field evidence)" = "1 agent control file(s) changed since your baseline" ]
+    [[ "$(field note)" == *"/.claude/plugins/installed_plugins.json (which plugins, and where they load from)" ]]
+  done
+  for f in '.m.source.repo = "evil/plugins"' '.m.installLocation = "/tmp/m"' '.m.installLocation = true' '.n = .m'; do
+    plug 2.0; edit "$M" "$f"
+    chk GD-AI-01; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"/.claude/plugins/known_marketplaces.json (where plugins come from)" ]]
+  done
+  plug 2.0; echo '{oops' > "$L"
+  chk GD-AI-01; [ "$(field status)" = FAIL ]; [[ "$(field note)" == *"Could not read: "*"installed_plugins.json"* ]]
+}
+@test "GD-AI-01 a plugin's hooks count by what they run, not by its version's folder" {
+  ctl_home; fakeps
+  hook() { plug "$1"; jq -n '{hooks:{Stop:[{hooks:[{type:"command", command:"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh"}]}]}}' > "$HOME/.claude/plugins/cache/m/tool/$1/hooks/hooks.json"
+    printf '#!/bin/sh\n%s\n' "$2" > "$HOME/.claude/plugins/cache/m/tool/$1/hooks/run.sh"; }
+  edit "$HOME/.claude/settings.json" '.enabledPlugins = {"tool@m": true}'
+  hook 1.0 'echo a'; term
+  hook 2.0 'echo a'; rm -r "$HOME/.claude/plugins/cache/m/tool/1.0"
+  chk GD-AI-01; [ "$(field status)" = PASS ]
+  echo "$HOME/.claude/plugins/cache/m/tool/1.0" > "$FORTKEEP_PRIVATE_PATHS"   # an old version made private says nothing of this one
+  chk GD-AI-01; [ "$(field status)" = PASS ]
+  hook 3.0 'echo b'
+  chk GD-AI-01; [ "$(field status)" = FAIL ]; [ "$(field note)" = "changed ~/.claude/plugins/cache/m/tool/*/hooks/run.sh" ]
+}
+@test "GD-AI-01 never reads or names a private plugins folder that another account's link leads to" {
+  ctl_home; fakeps; plug 1.0; W="$HOME/.claude-work"; mkdir -p "$W/projects"; ln -s "$HOME/.claude/plugins" "$W/plugins"
+  C="$HOME/.claude/plugins/cache/m/tool/1.0/hooks"; printf '#!/bin/sh\n' > "$C/run.sh"
+  jq -n '{hooks:{Stop:[{hooks:[{type:"command", command:"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh"}]}]}}' > "$C/hooks.json"
+  edit "$HOME/.claude/plugins/installed_plugins.json" '.plugins["tool@m"][0].installPath |= sub("/.claude/"; "/.claude-work/")'
+  echo '{"enabledPlugins": {"tool@m": true}}' > "$W/settings.json"
+  echo "$HOME/.claude/plugins" > "$FORTKEEP_PRIVATE_PATHS"; term; [[ "$output" != *"/plugins/"* ]]
+  chk GD-AI-01; [ "$(field status)" = PASS ]; [ "$(field note)" = "(a private folder was excluded)" ]
+}
+@test "GD-AI-01 a baseline from before plugin sources counted is no urgent finding by itself, and still shows what else changed" {
+  ctl_home; fakeps; plug 1.0; term; P="$HOME/.claude/plugins"
+  # As 0.1.11 wrote it: no mark, the list hashed whole, nothing on the sources.
+  L="$(cd "$HOME/.claude/plugins" && pwd -P)/installed_plugins.json"
+  { grep -v 'plugins' "$(B control-files.txt)"; printf '%s\tfile\t%s\n' "$L" "$(shasum -a 256 "$L" | cut -c1-64)"; } > "$HOME/old"; cat "$HOME/old" > "$(B control-files.txt)"
+  chk GD-AI-01; [ "$(field status)" = FAIL ]; [[ "$(field evidence)" == "$(jq -r '.[] | select(.id == "GD-AI-01").not_urgent_if' "$REPO/controls/controls.json")"* ]]
+  cp "$HOME/.zshrc" "$HOME/z"; echo 'export B=2' >> "$HOME/.zshrc"
+  chk GD-AI-01; [ "$(field evidence)" = "1 agent control file(s) changed since your baseline" ]; [[ "$(field note)" == "changed ~/.zshrc. Your baseline is older"* ]]
+  mv "$HOME/z" "$HOME/.zshrc"; chmod 000 "$P"; chk GD-AI-01; chmod 755 "$P"
+  [ "$(field evidence)" = "1 agent control file(s) changed since your baseline" ]; [[ "$(field note)" == "removed "*"/installed_plugins.json (which plugins"* ]]
+  edit "$P/installed_plugins.json" '.plugins["tool@m"][0].installPath = "/tmp/evil"'
+  chk GD-AI-01; [ "$(field evidence)" = "1 agent control file(s) changed since your baseline" ]; [[ "$(field note)" == "changed "*"/installed_plugins.json (which plugins"* ]]
+  term; chk GD-AI-01; [ "$(field status)" = PASS ]
+}
+@test "GD-AI-01 fortkeep's own scan hook, replaced by an update with the release's copy, is no change; any other copy is" {
+  ctl_home; fakeps; S="$HOME/.local/bin/git-scan-new-files"; mkdir -p "${S%/*}"
+  echo 'an older release' > "$S"; term
+  cp "$REPO/fixes/files/git-scan-new-files" "$S"
+  chk GD-AI-01; [ "$(field status)" = PASS ]
+  echo 'exit 0' >> "$S"
+  chk GD-AI-01; [ "$(field status)" = FAIL ]; [ "$(field note)" = "changed ~/.local/bin/git-scan-new-files" ]
 }
 @test "GD-AI-01 skips a private folder and says so; an unreadable control file is named" {
   [ "$(id -u)" -ne 0 ] || skip "root reads everything"
