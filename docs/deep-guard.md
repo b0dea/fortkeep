@@ -9,6 +9,10 @@ that guard: install it beside it, not instead of it. Like any guard, it is patte
 - **It reads what a command runs.** Scripts the command runs, sources or writes (shell, Python, Node, Makefile
   recipes, `package.json` scripts, git hooks and other files that run on their own) are checked with the same rules,
   so writing the bypass to a file first doesn't get it through.
+- **It reads what a command sends to another terminal.** tmux, `script`, Herdr (`hc`, `herdr-app do`) and Moshi
+  (`moshi-hook chief`) can run a command in another terminal or type one into it. That text is checked with the same
+  rules, and the call is refused when the text can't be read: an attached terminal, a pasted clipboard, keys that
+  recall or edit a line. A file written through `hc file` counts as a write to that file.
 - **It follows the ways around the shims** that a simple pattern misses: a package manager in a variable, a loop,
   an argv list inside code, a brace list, a stand-in written into a folder on your PATH, or a PATH that hides the
   shims.

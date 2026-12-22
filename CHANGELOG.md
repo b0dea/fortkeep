@@ -3,6 +3,17 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.13
+
+- **The deep guard reads what Herdr and Moshi send to another terminal.** It already read what tmux runs or types
+  there. A command sent through Herdr's `hc` or `herdr-app do`, or Moshi's `moshi-hook chief`, went unread, so an agent
+  could have another terminal run what it may not run itself. Now that text is checked the same way, and the call is
+  refused when the text can't be read (an attached terminal, a pasted clipboard). A file written through `hc file`
+  counts as a write to it. Messages between agent sessions still go through: only text the guard would refuse as a
+  command is stopped. If you installed the deep guard, install it again to get this (docs/deep-guard.md).
+- **The same reading of tmux is tighter.** A command tmux starts in another folder (`-c`), text held in a variable,
+  arguments that xargs adds, and a line typed around Ctrl-L or Ctrl-D no longer get past it.
+
 ## 0.1.12
 
 - **A plugin's update is no longer an urgent finding.** Claude Code updates its plugins by itself, and each update read
