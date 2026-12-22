@@ -11,12 +11,12 @@
 class Fortkeep < Formula
   desc "Security checkup for developer Macs, run with your coding agent"
   homepage "https://github.com/b0dea/fortkeep"
-  url "https://github.com/b0dea/fortkeep/archive/refs/tags/v0.1.12.tar.gz"
-  sha256 "bb1add6503a2b87a95158a5c3b147cac32d91ad344164639c4b6c0520a85de64"
+  url "https://github.com/b0dea/fortkeep/archive/refs/tags/v0.1.13.tar.gz"
+  sha256 "6cafcfee512ac8594d8b05f7922c5ec01c80687e3f0a7f7f48c0845f62c9662e"
   license "MIT"
 
   # The release tag's commit: install.sh refuses a clone whose tag isn't exactly this commit.
-  COMMIT = "d8c59c90a178d428bb81f79c3f2bee1cb44612ad"
+  COMMIT = "be672b84fa8e1a6a331e860aa61df783603a9a8b"
 
   depends_on macos: :sequoia
 
