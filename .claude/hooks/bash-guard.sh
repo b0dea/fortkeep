@@ -16,9 +16,11 @@ if ! printf '%s' "$cmd" | LC_ALL=C perl -0777 -ne 'exit(/[^\x00-\x7f]/ ? 1 : 0)'
     jq -cn --arg c "$folded" '{tool_name: "Bash", tool_input: {command: $c}}' | "$0" || exit "$?"
   fi
 fi
+# Nothing below starts a process per line or word, and ${x//a/b} stays off the command text (bash 3.2 takes minutes
+# over a long one): agents let a call through when its guard runs out of time.
 # Join backslash-continued and multi-line commands so patterns see one line.
-norm="${cmd//\\$'\n'/ }"
-norm="${norm//$'\n'/ }"
+joined="$(printf '%s' "$cmd" | perl -0777 -pe 's/\\\n/ /g')" || block "guard could not read the request"
+norm="$(printf '%s' "$joined" | tr '\n' ' ')" || block "guard could not read the request"
 if printf '%s' "$norm" | grep -Eq '(^|[;&|(`[:space:]])sudo([[:space:]]|$)'; then
   block "The agent never runs sudo. Give the person the exact command to type in the Terminal app, not in this chat."
 fi
@@ -68,37 +70,49 @@ gitcfg_write() {  # SEGMENT — true for git config writing the global, system o
   set +f
   [ "$st" -ge 3 ] && [ "$scope" -eq 1 ] && [ "$rd" -eq 0 ]
 }
-cp_dest() {  # SEGMENT — the last word of a cp command, past a trailing comment and redirects
-  local w out="" skip=0
+matches() {  # TEXT RE — grep -Eiq without a process; a pattern that fails to compile counts as a match, so it refuses
+  local st
+  shopt -s nocasematch; [[ $1 =~ $2 ]]; st=$?; shopt -u nocasematch
+  [ "$st" -ne 1 ]
+}
+cp_dest() {  # SEGMENT — sets dst: the last word of a cp command, past a trailing comment and redirects
+  local w skip=0
+  dst=""
   set -f
   # shellcheck disable=SC2086 # split into words on purpose
   for w in ${1%%[[:space:]]#*}; do
     if [ "$skip" -eq 1 ]; then skip=0; continue; fi
-    case "$w" in *[\<\>]) skip=1 ;; *[\<\>]*) ;; *) out="$w" ;; esac
+    case "$w" in *[\<\>]) skip=1 ;; *[\<\>]*) ;; *) dst="$w" ;; esac
   done
   set +f
-  printf '%s' "$out"
 }
 segs="$(printf '%s' "$cmd" | tr -d "\"'\\\\")"
-unq="${norm//[\"\'\\]/}"  # quotes and backslashes removed: ac''cept and "accept" still match
+# Quotes and backslashes removed: ac''cept and "accept" still match.
+unq="$(printf '%s' "$norm" | tr -d "\"'\\\\")" || block "guard could not read the request"
+segments() {  # TEXT — its segments, one per line, quotes, backslashes and leading space removed; call it in $(…)
+  # shellcheck disable=SC2020 # six separators, one newline each
+  printf '%s' "$1" | tr -d "\"'\\\\" | tr ';&|()`' '\n\n\n\n\n\n' | sed -E 's/^[[:space:]]+//'
+  case "${PIPESTATUS[*]}" in *[1-9]*) return 1 ;; esac
+}
+split="$(segments "$cmd")" || block "guard could not read the request"
 guard_path() {  # RE MSG [SEGFN] — no redirect into a path matching RE, no xargs or substitution near one, and a
   # segment that names one must start with a read-only command; SEGFN SEGMENT may block first.
   local seg dst
   printf '%s' "$segs" | grep -Eiq ">[>|]?[[:space:]]*[^[:space:];&|]*($1)" && block "$2"
   # xargs or a substitution could hand one of those paths to any command.
   printf '%s' "$segs" | grep -Eiq "$1" && printf '%s' "$segs" | grep -Eq '(^|[^A-Za-z0-9_])xargs([^A-Za-z0-9_]|$)|\$\(|`' && block "$2"
-  # shellcheck disable=SC2020 # six separators, one newline each
+  # Only a segment matching RE, or one SEGFN blocks (it has the word config), can refuse: with neither, skip the loop.
+  printf '%s\n' "$split" | grep -Eiq "$1|config"; [ "$?" -ne 1 ] || return 0
   while IFS= read -r seg; do
-    seg="${seg#"${seg%%[![:space:]]*}"}"
     ro_leader "${seg%%[[:space:]]*}" && continue
     if [ -n "${3:-}" ]; then "$3" "$seg"; [ "$?" -ne 3 ] || continue; fi  # 3: SEGFN clears this segment
-    printf '%s' "$seg" | grep -Eiq "$1" || continue
+    matches "$seg" "$1" || continue
     case "${seg%%[[:space:]]*}" in
-      cp) case " $seg " in *" -t"*|*" --target-directory"*) ;; *) dst="$(cp_dest "$seg")"; case "$dst" in -*|'') ;; *) printf '%s' "$dst" | grep -Eiq "$1" || continue ;; esac ;; esac ;;
+      cp) case " $seg " in *" -t"*|*" --target-directory"*) ;; *) cp_dest "$seg"; case "$dst" in -*|'') ;; *) matches "$dst" "$1" || continue ;; esac ;; esac ;;
     esac
     block "$2"
   done <<EOF
-$(printf '%s' "$segs" | tr ';&|()`' '\n\n\n\n\n\n')
+$split
 EOF
 }
 # ~/.config/fortkeep holds what only the person may change: the accepted baselines, among others.
@@ -109,23 +123,24 @@ commit_ok() {  # SEGMENT — a plain git commit without variables: its words are
 }
 # Two parses, one segment per line, quotes and backslashes removed, lower case (the Mac's disk ignores case):
 # backslash-newline joined, and split at every newline. A check refuses if either parse trips it.
-lj="${cmd//\\$'\n'/ }"; lj="${lj//[\"\'\\]/}"; ln="${cmd//[\"\'\\]/}"
-# shellcheck disable=SC2020 # six separators, one newline each
-lsegs_j="$(printf '%s' "$lj" | tr ';&|()`' '\n\n\n\n\n\n' | tr '[:upper:]' '[:lower:]')"
-# shellcheck disable=SC2020 # six separators, one newline each
-lsegs_n="$(printf '%s' "$ln" | tr ';&|()`' '\n\n\n\n\n\n' | tr '[:upper:]' '[:lower:]')"
+lsegs_n="$(printf '%s' "$split" | tr '[:upper:]' '[:lower:]')" || block "guard could not read the request"
+lsegs_j="$lsegs_n"
+if [ "$joined" != "$cmd" ]; then
+  lsegs_j="$(segments "$joined")" || block "guard could not read the request"
+  lsegs_j="$(printf '%s' "$lsegs_j" | tr '[:upper:]' '[:lower:]')" || block "guard could not read the request"
+fi
 cc_re='(^|[^a-z0-9_])((env|unset|export|declare|typeset|readonly|local)[[:space:]]([^;&|]*[^a-z0-9_$])?|env[[:space:]][^;&|]*-u[[:space:]]*)claudecode([^a-z0-9_]|$)|(^|[^a-z0-9_$])claudecode[[:space:]]*:?='
 cc_check() {  # SEGMENTS
   local seg
+  case "$1" in *claudecode*) ;; *) return 0 ;; esac  # every branch of cc_re holds this word
   while IFS= read -r seg; do
-    seg="${seg#"${seg%%[![:space:]]*}"}"
     commit_ok "$seg" && continue
-    printf '%s' "$seg" | grep -Eq "$cc_re" && block "CLAUDECODE tells checks/baseline.sh it runs inside Claude Code; it stays set here"
+    [[ $seg =~ $cc_re ]]; [ "$?" -eq 1 ] || block "CLAUDECODE tells checks/baseline.sh it runs inside Claude Code; it stays set here"
   done <<EOF
 $1
 EOF
 }
-cc_check "$lsegs_j"; cc_check "$lsegs_n"
+cc_check "$lsegs_j"; [ "$lsegs_n" = "$lsegs_j" ] || cc_check "$lsegs_n"
 pin_names() {  # COMPONENT NAME — true when the component is NAME, or a glob or brace that could match it
   # shellcheck disable=SC2254 # $1 is a pattern on purpose
   case "$1" in "$2"|*'{'*,*'}'*|*'{'*..*'}'*) return 0 ;; *[*?[]*) case "$2" in $1) return 0 ;; esac ;; esac
@@ -160,9 +175,13 @@ pin_dir() {  # TARGET — true when a cd to TARGET could land in home, ~/.config
   pin_word "$t"
 }
 pin_check() {  # SEGMENTS — after a cd into home, ~/.config or the folder nothing writes; elsewhere no word names them
-  local seg lead t w protected=0
+  local seg lead t w marked writes protected=0
+  # Each segment behind a mark: > when it redirects anywhere but /dev/null or another descriptor, a space otherwise.
+  marked="$(printf '%s\n' "$1" | sed -E -e h -e 's#[0-9]*>[>|]?[[:space:]]*/dev/null##g; s#[0-9]*>&[0-9-]##g' \
+    -e '/>/{' -e 'x; s/^/>/; b' -e '}' -e 'x; s/^/ /')" || block "guard could not read the request"
   while IFS= read -r seg; do
-    seg="${seg#"${seg%%[![:space:]]*}"}"; lead="${seg%%[[:space:]]*}"
+    case "$seg" in '>'*) writes=1 ;; *) writes=0 ;; esac
+    seg="${seg#?}"; lead="${seg%%[[:space:]]*}"
     [ -n "$seg" ] || continue
     case "$seg" in *'${'*fortkeep*|*'${'*.config*) block "$tmsg" ;; esac
     case "$lead" in cd|pushd)
@@ -174,7 +193,7 @@ pin_check() {  # SEGMENTS — after a cd into home, ~/.config or the folder noth
       continue ;;
     esac
     if [ "$protected" -eq 1 ]; then
-      printf '%s' "$seg" | sed -E 's#[0-9]*>[>|]?[[:space:]]*/dev/null##g; s#[0-9]*>&[0-9-]##g' | grep -q '>' && block "$tmsg"
+      [ "$writes" -eq 1 ] && block "$tmsg"
       ro_leader "$lead" || commit_ok "$seg" || block "$tmsg"
       continue
     fi
@@ -183,12 +202,14 @@ pin_check() {  # SEGMENTS — after a cd into home, ~/.config or the folder noth
     set -f
     # shellcheck disable=SC2086 # split into words on purpose
     for w in $seg; do
-      w="${w##*[<>]}"
+      # pin_word says yes only to fortkeep, .config, or a glob or brace after a slash (~/GLOB): skip any other word.
+      case "$w" in *fortkeep*|*.config*|*/*[*?[\{]*) ;; *) continue ;; esac
+      case "$w" in *[\<\>]*) w="${w##*[<>]}" ;; esac  # only where it cuts: over a long word it is slow
       if pin_word "$w" || pin_word "${w#*=}"; then set +f; block "$tmsg"; fi
     done
     set +f
   done <<EOF
-$1
+$marked
 EOF
   while IFS= read -r w; do  # a redirect, even after a read-only command, can't write there either
     w="${w#>}"; w="${w#[>|]}"; w="${w#"${w%%[![:space:]]*}"}"
@@ -198,7 +219,7 @@ $(printf '%s' "$1" | grep -Eo '>[>|]?[[:space:]]*[^[:space:]<>]+')
 EOF
   set +f
 }
-pin_check "$lsegs_j"; pin_check "$lsegs_n"
+pin_check "$lsegs_j"; [ "$lsegs_n" = "$lsegs_j" ] || pin_check "$lsegs_n"
 # shellcheck disable=SC2329 # called through guard_path
 commit_skip() { commit_ok "$1" && return 3; return 0; }
 guard_path '\.config/fortkeep' "$tmsg" commit_skip

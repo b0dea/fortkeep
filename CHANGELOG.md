@@ -3,6 +3,13 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.14
+
+- **The command guards no longer slow down on long scripts.** An agent's command that held a long script was checked
+  one line at a time, and 100 lines could take minutes. An agent lets a command through when its guard runs out of
+  time, so this was a gap as well as a wait. Both guards, the one in this repo and `agent-guard.sh`, now judge the
+  same rules in about a second.
+
 ## 0.1.13
 
 - **The deep guard reads what Herdr and Moshi send to another terminal.** It already read what tmux runs or types
