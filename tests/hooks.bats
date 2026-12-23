@@ -194,6 +194,23 @@ grep_call() { jq -cn --arg p "$1" '{tool_name:"Grep", tool_input:{pattern:"x", p
   run bash_call 'echo $(X=1 bash fixes/macos/BL-RC-01.sh apply)'; [ "$status" -eq 2 ]
   run bash_call "python3 - <<'EOF'"$'\n'"d = dict(b='''x y''')"$'\n'"print(open('fixes/x').read())"$'\n'"EOF"; [ "$status" -eq 0 ]
 }
+long_script() {  # LAST_LINE — a 300-line script that names nothing protected, then LAST_LINE
+  local i
+  for ((i = 1; i <= 300; i++)); do printf "row_%s = compute(data['k%s'], [x for x in items], path=\"/tmp/{%s}\")\n" "$i" "$i" "$i"; done
+  printf '%s\n' "$1"
+}
+@test "bash-guard judges a long script in seconds: agents let a call through when its guard runs out of time" {
+  # CPU time, so a busy machine doesn't fail it: 20 s for any one process (ulimit) and for all of them together.
+  local TIMEFORMAT='%U %S' cmd
+  cmd="$(long_script 'print(rows)')"
+  { time (ulimit -t 20; bash_call "$cmd"; echo "$?" > "$BATS_TEST_TMPDIR/rc") ; } 2> "$BATS_TEST_TMPDIR/cpu"
+  [ "$(cat "$BATS_TEST_TMPDIR/rc")" -eq 0 ]
+  awk '{ exit !($1 + $2 < 20) }' "$BATS_TEST_TMPDIR/cpu"
+}
+@test "bash-guard refuses a protected write on the last line of a long script" {
+  run bash_call "$(long_script 'rm ~/.zshrc')"; [ "$status" -eq 2 ]; [[ "$output" == *"fix scripts"* ]]
+  run bash_call "$(long_script 'rm -r fortkeep')"; [ "$status" -eq 2 ]; [[ "$output" == *"checks/baseline.sh accept"* ]]
+}
 @test "bash-guard blocks Bash writes to the files fix scripts own, allows reading them" {
   run bash_call 'echo x >> ~/.zshrc'; [ "$status" -eq 2 ]; [[ "$output" == *"fix scripts"* ]]
   run bash_call 'printf x > "$HOME/.gitconfig"'; [ "$status" -eq 2 ]
