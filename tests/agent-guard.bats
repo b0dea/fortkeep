@@ -399,6 +399,15 @@ PLUG='~/.claude/plugins/cache/mkt/tool/1.0.0/scripts'
   run bash_cmd "${cmd}/opt/homebrew/bin/npm install"; [ "$status" -eq 2 ]
   run bash_cmd "${cmd}varlock reveal KEY"; [ "$status" -eq 2 ]
   run bash_cmd "${cmd}rm ~/.zshrc"; [ "$status" -eq 2 ]
+  cmd=""  # 300 lines that each name something the rules look for, all allowed
+  for ((i = 1; i <= 300; i++)); do cmd="${cmd}security find-generic-password -s k$i"$'\n'"cat ~/.zshrc"$'\n'; done
+  { time (ulimit -t 20; bash_cmd "$cmd"; echo "$?" > "$BATS_TEST_TMPDIR/rc") ; } 2> "$BATS_TEST_TMPDIR/cpu"
+  [ "$(cat "$BATS_TEST_TMPDIR/rc")" -eq 0 ]
+  awk '{ exit !($1 + $2 < 20) }' "$BATS_TEST_TMPDIR/cpu"
+  run bash_cmd "${cmd}security find-generic-password -s k -w"; [ "$status" -eq 2 ]
+  # Past 100 that need a closer look each, it refuses instead of running long.
+  cmd=""; for ((i = 1; i <= 101; i++)); do cmd="${cmd}cp ~/.zshrc /tmp/copy$i"$'\n'; done
+  run bash_cmd "$cmd"; [ "$status" -eq 2 ]; [[ "$output" == *"smaller parts"* ]]
 }
 @test "the guard runs its own tools from /usr/bin and /bin, whatever PATH the agent has" {
   mkdir -p "$BATS_TEST_TMPDIR/fake"
