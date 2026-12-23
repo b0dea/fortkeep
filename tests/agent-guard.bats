@@ -389,6 +389,17 @@ PLUG='~/.claude/plugins/cache/mkt/tool/1.0.0/scripts'
   run sh -c 'jq -cn --arg c "$1" "{tool_name:\"Write\", tool_input:{file_path:\"$3\", content:\$c}}" | "$2"' _ "$big" "$G" "$HOME/.zshrc"
   [ "$status" -eq 2 ]
 }
+@test "a long script is judged in seconds, its last line included: agents let a call through when the guard runs out of time" {
+  # CPU time, so a busy machine doesn't fail it.
+  local TIMEFORMAT='%U %S' i cmd=""
+  for ((i = 1; i <= 300; i++)); do cmd="${cmd}row_$i = compute(data['k$i'], [x for x in items])"$'\n'; done
+  { time (ulimit -t 20; bash_cmd "${cmd}print(rows)"; echo "$?" > "$BATS_TEST_TMPDIR/rc") ; } 2> "$BATS_TEST_TMPDIR/cpu"
+  [ "$(cat "$BATS_TEST_TMPDIR/rc")" -eq 0 ]
+  awk '{ exit !($1 + $2 < 20) }' "$BATS_TEST_TMPDIR/cpu"
+  run bash_cmd "${cmd}/opt/homebrew/bin/npm install"; [ "$status" -eq 2 ]
+  run bash_cmd "${cmd}varlock reveal KEY"; [ "$status" -eq 2 ]
+  run bash_cmd "${cmd}rm ~/.zshrc"; [ "$status" -eq 2 ]
+}
 @test "the guard runs its own tools from /usr/bin and /bin, whatever PATH the agent has" {
   mkdir -p "$BATS_TEST_TMPDIR/fake"
   for t in grep awk sed tr; do printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/fake/$t"; chmod +x "$BATS_TEST_TMPDIR/fake/$t"; done

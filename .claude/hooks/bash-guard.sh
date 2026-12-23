@@ -90,9 +90,9 @@ segs="$(printf '%s' "$cmd" | tr -d "\"'\\\\")"
 # Quotes and backslashes removed: ac''cept and "accept" still match.
 unq="$(printf '%s' "$norm" | tr -d "\"'\\\\")" || block "guard could not read the request"
 segments() {  # TEXT — its segments, one per line, quotes, backslashes and leading space removed; call it in $(…)
-  set -o pipefail
   # shellcheck disable=SC2020 # six separators, one newline each
   printf '%s' "$1" | tr -d "\"'\\\\" | tr ';&|()`' '\n\n\n\n\n\n' | sed -E 's/^[[:space:]]+//'
+  case "${PIPESTATUS[*]}" in *[1-9]*) return 1 ;; esac
 }
 split="$(segments "$cmd")" || block "guard could not read the request"
 guard_path() {  # RE MSG [SEGFN] — no redirect into a path matching RE, no xargs or substitution near one, and a
@@ -126,7 +126,8 @@ commit_ok() {  # SEGMENT — a plain git commit without variables: its words are
 lsegs_n="$(printf '%s' "$split" | tr '[:upper:]' '[:lower:]')" || block "guard could not read the request"
 lsegs_j="$lsegs_n"
 if [ "$joined" != "$cmd" ]; then
-  lsegs_j="$(set -o pipefail; segments "$joined" | tr '[:upper:]' '[:lower:]')" || block "guard could not read the request"
+  lsegs_j="$(segments "$joined")" || block "guard could not read the request"
+  lsegs_j="$(printf '%s' "$lsegs_j" | tr '[:upper:]' '[:lower:]')" || block "guard could not read the request"
 fi
 cc_re='(^|[^a-z0-9_])((env|unset|export|declare|typeset|readonly|local)[[:space:]]([^;&|]*[^a-z0-9_$])?|env[[:space:]][^;&|]*-u[[:space:]]*)claudecode([^a-z0-9_]|$)|(^|[^a-z0-9_$])claudecode[[:space:]]*:?='
 cc_check() {  # SEGMENTS

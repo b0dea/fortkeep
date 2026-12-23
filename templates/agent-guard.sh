@@ -12,6 +12,12 @@ tool="$(printf '%s' "$input" | "$J" -r '.tool_name // ""' 2>/dev/null)" || refus
 dend='([/[:space:];&|)*?]|\[|$)'  # a folder name ends here: slash, separator, glob or end
 protected='\.zshrc|\.zprofile|\.zshenv|\.zlogin|\.bashrc|\.bash_profile|/\.profile|/\.claude(-[a-z0-9._-]+)?/settings[^/]*\.json|\.claude\.json|managed-settings|agent-guard|/LaunchAgents'"$dend"'|/\.safe-chain'"$dend"'|/\.codex'"$dend"'|/\.config/fortkeep'"$dend"'|/plugins/cache'"$dend"'|/plugins/installed_plugins\.json'
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+segments() {  # TEXT RE — the segments of TEXT that match RE, one per line: a loop over every one starts a process for each
+  local st
+  # shellcheck disable=SC2020 # six separators, one newline each
+  printf '%s\n' "$1" | tr ';&|()`' '\n\n\n\n\n\n' | grep -Ei "$2"; st=$?
+  [ "$st" -le 1 ]
+}
 cp_dest() {  # SEGMENT — the last word of a cp command, past a trailing comment and redirects
   local w out="" skip=0
   set -f
@@ -123,13 +129,13 @@ case "$tool" in
   Bash)
     c="$(printf '%s' "$input" | "$J" -r '.tool_input.command // ""')" || refuse "could not read the request"
     [ "${#c}" -le 65536 ] || refuse "command too long to check in time; write long content with the Write tool"
-    craw="$c"; c="${c//$'\n'/ }"
+    craw="$c"; c="$(printf '%s' "$c" | tr '\n' ' ')"  # tr and sed: ${x//a/b} is slow over a long text in bash 3.2
     b='(^|[;&|(`[:space:]])'
     pm='(npm|npx|pnpm|pnpx|yarn|bun|bunx|pip|pip3|pipx|uv|uvx|poetry|pdm)'
-    cr="${craw//>|/>}"  # >| is one redirect, not a pipe: never split there
+    cr="$(printf '%s' "$craw" | sed 's/>|/>/g')"  # >| is one redirect, not a pipe: never split there
     c2="$(printf '%s' "$cr" | tr -d "\"'\\\\" | sed -E 's#[^[:space:];&|]*/\.safe-chain/shims/([A-Za-z0-9_-]+)([[:space:];&|]|$)#\1\2#g')"
     c3="$(printf '%s' "$cr" | tr -d "\"'\\\\")"  # quotes and backslashes removed, shim paths kept
-    # shellcheck disable=SC2020 # six separators, one newline each
+    segs="$(segments "$c2" "/$pm([[:space:]]|\$)|/python")" || refuse "could not read the request"
     # Every word is checked, except in a segment led by a command that only looks at paths.
     while IFS= read -r seg; do
       seg="${seg#"${seg%%[![:space:]]*}"}"
@@ -137,7 +143,7 @@ case "$tool" in
       printf '%s' "$seg" | grep -Eq '(^|[[:space:]])[^[:space:]]*/'"$pm"'([[:space:]]|$)' && refuse "a package manager by full path skips Safe Chain"
       printf '%s' "$seg" | grep -Eq '(^|[[:space:]])[^[:space:]]*/python[0-9.]*[[:space:]]+-m[[:space:]]+pip' && refuse "pip through a full python path skips Safe Chain"
     done <<EOF
-$(printf '%s' "$c2" | tr ';&|()`' '\n\n\n\n\n\n')
+$segs
 EOF
     printf '%s' "$c" | grep -Eq "$b"'(PATH=|([^[:space:];&|]*/)?env[[:space:]]+(-[^[:space:]]+[[:space:]]+)*(-i|PATH=|(--ignore-environment|-|-u[[:space:]]*PATH|--unset[=[:space:]]PATH)([[:space:]]|$)))' && refuse "rewriting PATH or clearing the environment skips Safe Chain"
     printf '%s' "$c" | grep -Eq '(SAFE_CHAIN_[A-Z_]*=|--safe-chain-|safe-chain[[:space:]]+uninstall)' && refuse "changing Safe Chain's settings is for the person, not the agent"
@@ -154,7 +160,7 @@ EOF
     sv="prints secret values into the agent's context; run it yourself in the Terminal app if you need to see a value"
     printf '%s' "$c3" | grep -Eq '_VARLOCK_REDACT_STDOUT=' && refuse "$sv"
     vl='(^|[[:space:]])([^[:space:]]*/)?varlock[[:space:]]+'
-    # shellcheck disable=SC2020 # six separators, one newline each
+    segs="$(segments "$c3" 'varlock|security')" || refuse "could not read the request"
     while IFS= read -r seg; do
       if printf '%s' "$seg" | grep -Eiq "$vl"; then
         printf '%s' "$seg" | grep -Eiq "$vl"'(printenv|reveal)([[:space:]]|$)' && refuse "$sv"
@@ -167,14 +173,14 @@ EOF
       printf '%s' "$seg" | grep -Eiq '(^|[[:space:]])([^[:space:]]*/)?security[[:space:]](.*[[:space:]])?find-(generic|internet)-password([[:space:]]|$)' \
         && printf '%s' "$seg" | grep -Eq '[[:space:]]-[gw]' && refuse "$sv"
     done <<EOF
-$(printf '%s' "$c3" | tr ';&|()`' '\n\n\n\n\n\n')
+$segs
 EOF
     # Protected files: no redirect into one, and a segment naming one must start with a read-only command.
     printf '%s' "$c3" | grep -Eiq "(>|<>)[>&|!]*[[:space:]]*[^[:space:];&|]*($protected)" && refuse "editing the files that enforce these rules"
     printf '%s' "$c3" | grep -Eiq "$protected" && FORTKEEP_QS="$craw" LC_ALL=C awk "$qsep" && refuse "a quoted or escaped separator beside a protected path"
     # xargs or a substitution could hand a protected path to any command (direct shim runs don't count).
     printf '%s' "$c2" | grep -Eiq "$protected" && printf '%s' "$c2" | grep -Eq '(^|[^A-Za-z0-9_])xargs([^A-Za-z0-9_]|$)|\$\(|`' && refuse "editing the files that enforce these rules"
-    # shellcheck disable=SC2020 # six separators, one newline each
+    segs="$(segments "$c3" "$protected")" || refuse "could not read the request"
     while IFS= read -r seg; do
       seg="${seg#"${seg%%[![:space:]]*}"}"
       printf '%s' "$seg" | grep -Eiq "$protected" || continue
@@ -189,7 +195,7 @@ EOF
       esac
       refuse "editing the files that enforce these rules"
     done <<EOF
-$(printf '%s' "$c3" | tr ';&|()`' '\n\n\n\n\n\n')
+$segs
 EOF
     ;;
   Write|Edit|MultiEdit|NotebookEdit)
