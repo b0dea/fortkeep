@@ -40,7 +40,7 @@ jobs:
           fetch-depth: 0
       # With mise.lock present the action installs with --locked, which checks each download's checksum. yamllint
       # is locked by version only and refuses --locked, so it is installed on its own below.
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: bats shellcheck uv gitleaks lefthook yq
       - run: mise install yamllint
@@ -72,7 +72,7 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install bash
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: bats shellcheck uv gitleaks lefthook yq
       # `mise exec` in the Makefile would otherwise install it, unannounced, in the middle of the tests.
