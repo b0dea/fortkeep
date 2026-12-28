@@ -23,6 +23,12 @@ edit_file() { jq -cn --arg p "$1" '{tool_name:"Write", tool_input:{file_path:$p,
 $(fortkeep_guard_probes)
 EOF
 }
+@test "a script written and run in one command is refused with the way that works: write it, then run it in the next" {
+  cd "$BATS_TEST_TMPDIR"
+  run bash_cmd "S=\$(date); echo \"\$S\" > x.sh; bash x.sh"
+  [ "$status" -eq 2 ]; [[ "$output" == *"Write it in one command and run it in the next"* ]]; [[ "$output" != *"ask the user"* ]]
+  run bash_cmd 'echo x > ~/.zshrc'; [ "$status" -eq 2 ]; [[ "$output" == *"ask the user"* ]]
+}
 @test "the deep guard protects an entry of the local list, and a list it can't read refuses everything with the line" {
   mkdir -p "$HOME/.config/fortkeep"; printf '# mine\n~/.local/bin/my-backup.sh\nlabel com.example.\n' > "$HOME/.config/fortkeep/guard.local"
   run bash_cmd 'echo x > ~/.local/bin/my-backup.sh'; [ "$status" -eq 2 ]
