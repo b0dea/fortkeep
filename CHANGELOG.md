@@ -3,6 +3,15 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.15
+
+- **The deep guard no longer mistakes a look for a change.** `git config core.hooksPath` prints where a repo keeps its
+  hooks, and was refused as if it moved them. Setting, clearing or editing it is refused as before.
+- **A script written and run in one command now gets advice that works.** The guard can't read a file that doesn't exist
+  yet, so it still refuses the pair, but it told the agent to ask you to run it. Now it says to write the file in one
+  command and run it in the next, where the guard reads it. If you installed the deep guard, install it again to get
+  this (docs/deep-guard.md).
+
 ## 0.1.14
 
 - **The command guards no longer slow down on long scripts.** An agent's command that held a long script was checked

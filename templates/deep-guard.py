@@ -70,6 +70,9 @@ HARMLESS_SC_VARS = ("SAFE_CHAIN_QUIET", "SAFE_CHAIN_LOGGING", "SAFE_CHAIN_VERBOS
 MAX_SCRIPT = 512 * 1024
 MAX_DEPTH = 8
 TAIL = " If this is legitimate, ask the user to run it in their own terminal."
+UNREAD_WRITE = "written earlier in this command with content the guard cannot read."
+# The next command finds the finished file on disk, where the guard reads it, so nobody needs to be asked.
+UNREAD_WRITE_TAIL = " Write it in one command and run it in the next: the guard reads the finished file then."
 
 # The root-owned copy of this guard; a protect.local beside it adds this Mac's own entries (see load_local).
 GUARD_ROOT = "/usr/local/lib/safe-chain-agent"
@@ -1370,6 +1373,17 @@ def git_config_read_only(args):
     return j < len(rest) and rest[j] in ("get", "list")
 
 
+GIT_CONFIG_PRINT_OPTS = {"--show-origin", "--show-scope", "--local", "--global", "--system", "--worktree", "-z", "--null", "--includes", "--no-includes"}
+
+
+def git_config_prints_key(args):
+    """True for `git config [--show-origin …] core.hooksPath`: a key written out, with no value after it, is printed.
+    Any other option counts as a change: git takes shortened ones, such as `--unse` for `--unset`."""
+    rest = args[args.index("config") + 1:]
+    return bool(rest) and all(a in GIT_CONFIG_PRINT_OPTS for a in rest[:-1]) and \
+        re.fullmatch(r"[A-Za-z][\w-]*(\.[\w./:@-]+)*\.[A-Za-z][\w-]*", rest[-1]) is not None
+
+
 GIT_HOOK_KEY = re.compile(r"(hook\.|core\.hooksPath\b|include\.|includeIf\.)", re.I)
 GIT_REPO_HOOKS = re.compile(r"^(\./)?(\.husky(/_)?|\.githooks|\.git/hooks)/?$")
 GIT_READONLY = {"status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "cat-file", "describe", "blame", "shortlog",
@@ -2455,7 +2469,7 @@ def check_file(path, depth, how, cwd=None, caller_zero=None, goals=None):
     p = wkey(path)
     label = f"the script {os.path.basename(path)}"
     if WRITTEN.get(p, "") is None:
-        return f"{label} is written earlier in this command with content the guard cannot read."
+        return f"{label} is {UNREAD_WRITE}"
     key = (p, how if goals is None else how + ":" + " ".join(goals))   # each language, and each set of make goals, separately
     if key in VISITED:
         return None                                         # already read this way (a script that runs or sources itself)
@@ -2895,10 +2909,13 @@ def analyse(src, depth=0, cwd=None, strict=True, script_refs=None, loop_env=None
                     os.path.isfile(os.path.join(d, label + ".plist")) and wkey(os.path.join(d, label + ".plist")) not in WRITTEN
                     for d in (os.path.expanduser("~/Library/LaunchAgents"), "/Library/LaunchAgents", "/Library/LaunchDaemons")))):
                 return f"runs `launchctl {sub}`, which installs or starts a launch item. Ask the person to load it in their own terminal."
+        # xargs may add the value to a key that stands alone.
+        config_reads = base == "git" and "config" in args and \
+            (git_config_read_only(args) or not via_runner and git_config_prints_key(args))
         # include.path / includeIf can pull in a file that sets core.hooksPath, so they count as hook settings.
         if base == "git" and "config" in args and (any(f in args for f in ("--global", "--system")) or is_protected(git_config_file(args))) and \
                 any(("hook." in a or "hookspath" in a.lower() or a.lower().startswith(("include.", "includeif."))) for a in args) and \
-                not git_config_read_only(args):
+                not config_reads:
             return "changes the global git hook configuration (the clone/pull malware scan)."
         if base == "git":
             def repo_dir_ok(val):                            # the repo's own hooks folder, there before this command
@@ -2939,7 +2956,7 @@ def analyse(src, depth=0, cwd=None, strict=True, script_refs=None, loop_env=None
                 reason = analyse(text, depth + 1, cwd, strict)
                 if reason:
                     return f"runs through git {sub} a command that {reason}"
-            if "config" in args and not git_config_read_only(args):
+            if "config" in args and not config_reads:
                 rest = args[args.index("config") + 1:]
                 j, pos = 0, []
                 while j < len(rest):
@@ -3103,7 +3120,7 @@ def analyse(src, depth=0, cwd=None, strict=True, script_refs=None, loop_env=None
                 VISITED.add((wkey(os.path.join(d, "package.json")), "run"))
                 text = package_scripts(d)
                 if text is None:
-                    return "runs package.json scripts from a package.json written earlier in this command with content the guard cannot read."
+                    return f"runs package.json scripts from a package.json {UNREAD_WRITE}"
                 # Read as shell too, so the scripts it calls (`bash scripts/x.sh`, `node build.js`) are read as well.
                 reason = code_check(text, "a package.json script it runs", shell=True) or \
                     (text and analyse(text, depth + 1, d, strict=False))
@@ -3839,6 +3856,11 @@ CASES = [
     # false-positive round: read-only git config
     (False, "git config --global --get core.hooksPath"), (False, "git config --global --get-regexp '^hook.fortkeep-scan'"),
     (False, "git config --global --list --show-origin"), (False, "git config get --global core.hooksPath"),
+    (False, "git config core.hooksPath"), (False, "git config --show-origin core.hooksPath"), (False, "git -C /tmp config --local core.hooksPath"),
+    (False, "git config --global core.hooksPath"), (True, "echo /tmp/h | xargs git config core.hooksPath"),
+    (True, "git config core.hooksPath /tmp/h"), (True, "git config core.hooksPath ''"), (True, "git config --add core.hooksPath /tmp/h"),
+    (True, "git config --global --unse core.hooksPath"),
+    (True, "git config --global --unset core.hooksPath"), (True, "git config core.hooksPath $(cat /tmp/x)"), (True, "git config core.hooksPath $X"),
     (True, "git config set --global core.hooksPath /tmp/h"), (True, "git config --global --unset-all hook.fortkeep-scan-push.command"),
     (True, "git config --file ~/.gitconfig core.hooksPath /tmp/h"), (True, "git config --global include.path /tmp/evil.gitconfig"),
     (True, "git -c include.path=/tmp/evil.gitconfig pull"),
@@ -4487,7 +4509,8 @@ def main():
                                                  "steers your agent. Approve it only if you asked for this change."}}))
         return 0
     if reason:
-        print(f"agent-guard (Safe Chain): blocked — this {'edit' if edit_mode else 'command'} {reason}" + TAIL, file=sys.stderr)
+        tail = UNREAD_WRITE_TAIL if reason.endswith(UNREAD_WRITE) else TAIL
+        print(f"agent-guard (Safe Chain): blocked — this {'edit' if edit_mode else 'command'} {reason}" + tail, file=sys.stderr)
         return 2
     return 0
 
