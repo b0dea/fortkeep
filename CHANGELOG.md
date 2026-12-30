@@ -3,6 +3,11 @@
 What changed in each release, for someone deciding whether to update. Each
 [GitHub release](https://github.com/b0dea/fortkeep/releases) also lists the merged pull requests.
 
+## 0.1.16
+
+- **An OpenCode 2 guard plugin now counts.** OpenCode 2 plugins register their guard a new way, which the check for
+  each agent's own guard (GD-AI-02) didn't recognise, so it failed on a Mac whose OpenCode was guarded.
+
 ## 0.1.15
 
 - **The deep guard no longer mistakes a look for a change.** `git config core.hooksPath` prints where a repo keeps its

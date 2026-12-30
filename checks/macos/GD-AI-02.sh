@@ -63,8 +63,9 @@ if fortkeep_real_cmd opencode >/dev/null || fortkeep_app OpenCode >/dev/null; th
   installed OpenCode
   oc="$(fortkeep_opencode_dir)"
   if fortkeep_is_private "$oc"; then undecided="$undecided OpenCode"; priv=" (a private folder was excluded)"
-  elif fortkeep_opencode_plugins | { while IFS= read -r f; do grep -qsF tool.execute.before "$f" && exit 0; done; exit 1; }; then good=$((good + 1))
-  else bad="$bad OpenCode: no plugin in $(fortkeep_tilde "$oc")/plugin or $(fortkeep_tilde "$oc")/plugins runs on tool.execute.before."; fi
+  # OpenCode 1 plugins return a "tool.execute.before" handler; OpenCode 2 plugins call tool.hook("execute.before", …).
+  elif fortkeep_opencode_plugins | { while IFS= read -r f; do grep -qsE "tool\.execute\.before|tool\.hook\([[:space:]]*[\"'\`]execute\.before" "$f" && exit 0; done; exit 1; }; then good=$((good + 1))
+  else bad="$bad OpenCode: no plugin in $(fortkeep_tilde "$oc")/plugin or $(fortkeep_tilde "$oc")/plugins runs before tool calls (tool.execute.before; in OpenCode 2, tool.hook on execute.before)."; fi
 fi
 if fortkeep_app Zed "Zed Preview" >/dev/null; then
   installed Zed
