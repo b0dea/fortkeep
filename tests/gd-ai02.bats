@@ -37,11 +37,18 @@ EOF
     "$HOME/.local/bin/pipx" "$FORTKEEP_SYSROOT/opt/homebrew/bin/pdm" > "$HOME/.codex/rules/more.rules"
   chk GD-AI-02; [ "$(field status)" = PASS ]
 }
-@test "GD-AI-02 OpenCode: a plugin on tool.execute.before → PASS; none → FAIL" {
+@test "GD-AI-02 OpenCode: a plugin on tool.execute.before → PASS; none, or another hook → FAIL" {
   stub opencode 'exit 0'
-  O="$HOME/.config/opencode"; mkdir -p "$O/plugins"; echo 'export const P = async () => ({})' > "$O/plugins/other.ts"
-  chk GD-AI-02; [ "$(field status)" = FAIL ]; [ "$(field note)" = "OpenCode: no plugin in ~/.config/opencode/plugin or ~/.config/opencode/plugins runs on tool.execute.before." ]
+  O="$HOME/.config/opencode"; mkdir -p "$O/plugins"
+  echo 'export const P = async () => ({ "command.execute.before": async () => {} })' > "$O/plugins/other.ts"
+  chk GD-AI-02; [ "$(field status)" = FAIL ]; [ "$(field note)" = "OpenCode: no plugin in ~/.config/opencode/plugin or ~/.config/opencode/plugins runs before tool calls (tool.execute.before; in OpenCode 2, tool.hook on execute.before)." ]
   mkdir -p "$O/plugin"; echo 'export const G = async () => ({ "tool.execute.before": async () => {} })' > "$O/plugin/guard.js"
+  chk GD-AI-02; [ "$(field status)" = PASS ]
+}
+@test "GD-AI-02 OpenCode 2: a plugin that calls tool.hook on execute.before → PASS" {
+  stub opencode 'exit 0'
+  O="$HOME/.config/opencode"; mkdir -p "$O/plugins"
+  echo 'export default { id: "g", async setup(ctx) { await ctx.tool.hook("execute.before", async () => {}) } }' > "$O/plugins/guard.ts"
   chk GD-AI-02; [ "$(field status)" = PASS ]
 }
 @test "GD-AI-02 Zed: a terminal always_deny pattern in settings with comments → PASS; empty → FAIL; unreadable → ERROR" {

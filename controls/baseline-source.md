@@ -127,7 +127,7 @@ text in a README is enough to make one run `curl … | sh`. Treat the agent as a
   hook, so a hook that is missing, breaks or runs out of time refuses the call instead of letting it
   through. Codex: `~/.codex/hooks.json` plus `~/.codex/rules/*.rules` with
   `prefix_rule(decision="forbidden")` for each real package-manager path. OpenCode: a plugin on
-  `tool.execute.before`. Zed: `agent.tool_permissions.tools.terminal.always_deny`.
+  `tool.execute.before` (OpenCode 2: `tool.hook("execute.before", …)`). Zed: `agent.tool_permissions.tools.terminal.always_deny`.
   The hook is pattern matching, not a sandbox; it stops an agent that slips or is talked into it.
 - **MUST:** deny the agent edits to its own controls (`permissions.deny` → `Edit(~/.claude/settings.json)`,
   `Edit(~/.zprofile)`, …) and never accept a security baseline from an agent.
